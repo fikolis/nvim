@@ -9,7 +9,7 @@
 #    `K` hover dokumentacija i validacija!
 #
 #  Komande:
-#    - `:DojoGames`         = menjaj igru (Lua Core 33 | K8s 25 | Ansible 25)
+#    - `:DojoGames`         = menjaj igru (Lua Core 33 | K8s 25 | Ansible 25 | DevOps Pro 15)
 #    - `:Dojo` / `:DojoNext`= status svih nivoa / skok na sledeci nedovrsen
 #    - `:DojoNew [ime]`     = New Game (novi igrac ili reset)
 #    - `:DojoSave` (ili `:w`) / `:DojoLoad` = Save / Load Game za vise igraca
@@ -25,7 +25,10 @@
 #    vi"<leader>p = Visual Inside " " + Paste bez gubitka yanka  | <leader>dd = obrisi u crnu rupu
 #    ysiw" = You Surround Word "   | cs'" = Change Surround '->" | ds) = Delete Surround )
 #    gcc = komentar linije         | <leader>s = zameni rec svuda| <C-y> = potvrdi autocomplete
-#    V+J/K = Visual line gore/dole | V+> = Visual line uvuci (2 sp)
+#    V+J/K = Visual line gore/dole | V+>/< = uvuci/izvuci (ostaje selektovano!) | ysiwj = "{{ rec }}"
+#    YAML validacija i format:
+#      <leader>qb = Trouble lista SVIH gresaka u fajlu | ]d / [d = skok na gresku | <leader>vd = opis greske
+#      V + <leader>f = formatiraj SAMO selektovani YAML blok | <leader>f (Normal) = formatiraj ceo fajl
 # ============================================================================
 
 # ============================================================================
@@ -102,9 +105,9 @@
 # OCEKIVANI REZULTAT: Install -> Deploy -> Start.
 
 # ----------------------------------------------------------------------------
-# NIVO 04 / 25 — Jinja2 & Mode Surround (`ys`, `cs'"`, `ds)`)
-# Precice: cs'"  |  ds)  |  ciw
-# HINT: `ysiw"` = You Surround Inner Word sa `"` | `cs'"` = Change Surround `'` u `"` | `ds)` = Delete Surround `)` (obrisi okruzeno)
+# NIVO 04 / 25 — Jinja2 & Mode Surround (`ysiwj`, `cs'"`, `ds)`)
+# Precice: ysiwj (ili ysiw{+ysa{}+ysa{")  |  cs'"  |  ds)
+# HINT: `ysiwj` = Jinja2 `"{{ rec }}"` u 1 potezu! | `cs'"` = Change Surround `'` u `"` | `ds)` = Delete Surround `)`
 # ZADATAK:
 #   1. Obavij `app_src` u Jinja2 string `"{{ app_src }}"`.
 #   2. Promeni `'/etc/nginx/conf.d/app.conf'` u `"/etc/nginx/conf.d/app.conf"` (`cs'"`).
@@ -236,8 +239,9 @@
 # OCEKIVANI REZULTAT: targeted, enforcing, bypass obrisan, "net.ipv4.ip_forward", "1", true.
 
 # ----------------------------------------------------------------------------
-# NIVO 09 / 25 — `block / rescue / always` Error Recovery
-# Precice: V + J/K  |  ci"  |  ciw  |  gcc
+# NIVO 09 / 25 — `block / rescue / always` Error Recovery & YAML Validacija
+# Precice: V + J/K  |  V + >/<  |  <leader>qb / ]d  |  ci"  |  ciw  |  gcc
+# HINT: `<leader>qb` / `]d` pokazuje YAML/indent greske uzivo (`yamllint`) | pazi da `- ` bude samo na `- block:` (ne na `rescue:`/`always:`)!
 # ZADATAK:
 #   1. Postavi `become: true`.
 #   2. Poredjaj sekcije redom: `block:` -> `rescue:` -> `always:` (`V` + `J`/`K`).
@@ -297,13 +301,15 @@
 # OCEKIVANI REZULTAT: PermitRootLogin no, PasswordAuthentication no, "Port 2222", # AllowEmpty, validate, notify.
 
 # ----------------------------------------------------------------------------
-# NIVO 11 / 25 — `systemd` Timer & YAML Indent (`V` + `>`)
-# Precice: ci"  |  ciw  |  gcc  |  V + >
+# NIVO 11 / 25 — `systemd` Timer, YAML Indent, Format Bloka & Validacija
+# Precice: ci"  |  ciw  |  gcc  |  V + >/<  |  V + <leader>f  |  <leader>qb / ]d
+# HINT: `V` + `>`/`<` pomera blok po 2 razmaka (ostaje selektovano!) | `V` + `<leader>f` formatira blok | `<leader>qb` / `]d` proverava ceo YAML fajl!
 # ZADATAK:
 #   1. Promeni `name: "backup-db.service"` u `"backup-db.timer"`.
 #   2. Postavi `enabled: true`, `daemon_reload: true`, `state: started`.
 #   3. Otkomentarisi `masked: false` (`gcc`).
-#   4. Uvuci `enabled:`, `daemon_reload:`, `state:` i `masked:` na tacno 8 razmaka (`V` + `>`).
+#   4. Uvuci `enabled:`, `daemon_reload:`, `state:` i `masked:` na tacno 8 razmaka (`V3j` pa `>` -> `<Esc>`).
+#   5. Probaj `<leader>qb` (lista gresaka celog fajla) i `V` + `<leader>f` (formatiranje selektovanog YAML bloka).
 # ----------------------------------------------------------------------------
 # IGRAJ OVDE:
 - name: Enable nightly backup timer

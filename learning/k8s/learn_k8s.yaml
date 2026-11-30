@@ -8,7 +8,7 @@
 #    validacija!
 #
 #  Komande:
-#    - `:DojoGames`         = menjaj igru (Lua Core 33 | K8s 25 | Ansible 25)
+#    - `:DojoGames`         = menjaj igru (Lua Core 33 | K8s 25 | Ansible 25 | DevOps Pro 15)
 #    - `:Dojo` / `:DojoNext`= status svih nivoa / skok na sledeci nedovrsen
 #    - `:DojoNew [ime]`     = New Game (novi igrac ili reset)
 #    - `:DojoSave` (ili `:w`) / `:DojoLoad` = Save / Load Game za vise igraca
@@ -24,7 +24,10 @@
 #    vi"<leader>p = Visual Inside " " + Paste bez gubitka yanka  | <leader>dd = obrisi u crnu rupu
 #    ysiw" = You Surround Word "   | cs'" = Change Surround '->" | ds) = Delete Surround )
 #    gcc = komentar linije         | V2jgc = Visual + 2 dole + komentar | <leader>s = zameni rec svuda
-#    V+J/K = Visual line gore/dole | V+> = Visual line uvuci     | 2<leader>+ = povecaj broj (+2)
+#    V+J/K = Visual line gore/dole | V+>/< = uvuci/izvuci (ostaje selektovano!) | 2<leader>+ = +2
+#    YAML validacija i format:
+#      <leader>qb = Trouble lista SVIH gresaka u fajlu | ]d / [d = skok na gresku | <leader>vd = opis greske
+#      V + <leader>f = formatiraj SAMO selektovani YAML blok | <leader>f (Normal) = formatiraj ceo fajl
 # ============================================================================
 
 ---
@@ -199,12 +202,13 @@ spec:
 
 ---
 # ----------------------------------------------------------------------------
-# NIVO 08 / 25 — YAML Indent Popravka (`V` + `>` / `<`)
-# Precice: V  |  > (uvuci 2 razmaka)  |  < (izvuci)
-# HINT: `V` = Visual Line selekcija | `>` = uvuci udesno (2 razmaka u YAML-u) | `.` = ponovi poslednji potez!
+# NIVO 08 / 25 — YAML Indent, Format Bloka & Live Validacija (`V`+`>/<`, `<leader>f`, `<leader>qb`)
+# Precice: V + >/< (ostaje selektovano!)  |  V + <leader>f (format bloka)  |  <leader>qb / ]d (validacija)
+# HINT: `V` + `>`/`<` pomera blok po 2 razmaka | `V` + `<leader>f` formatira samo blok (`yamlfmt`) | `<leader>qb` / `]d` lista YAML greske uzivo!
 # ZADATAK:
-#   1. Uvuci `requests:` na tacno 4 razmaka (ispod `resources:`).
-#   2. Uvuci `cpu: "250m"` i `memory: "256Mi"` na tacno 6 razmaka.
+#   1. Prvo baci pogled na `<leader>qb` ili `]d` (vidi kako `yamllint` + `yamlls` prijavljuju lose uvlacenje!).
+#   2. Uvuci `requests:` na tacno 4 razmaka (ispod `resources:`) i `cpu`/`memory` na 6 razmaka:
+#      selektuj 3 linije sa `V2j`, pa ili tapkaj `>>` (`>` drzi selekciju!) ili probaj `V2j` + `<leader>f`!
 # ----------------------------------------------------------------------------
 # IGRAJ OVDE:
 apiVersion: v1

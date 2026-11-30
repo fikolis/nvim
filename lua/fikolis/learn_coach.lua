@@ -150,8 +150,44 @@ M.PATTERNS = {
         desc = "selektuj 1 ili vise linija pa ih pomeraj gore/dole kao ceo blok",
     },
     ["V+indent"] = {
-        tokens = { { "V", "verb", "Visual Line" }, { "> / <", "verb", "Uvuci / Izvuci" }, { ".", "key", "Ponovi" } },
-        desc = "uvuci blok za 2 razmaka (YAML) — pa stisni '.' ako treba jos jednom!",
+        tokens = { { "V", "verb", "Visual Line" }, { "> / <", "verb", "Uvuci / Izvuci (2 sp)" } },
+        desc = "uvuci/izvuci blok po 2 razmaka — selekcija ostaje aktivna (>gv/<gv), tapkaj dok ne legne pa <Esc>!",
+    },
+    ["yaml_format"] = {
+        tokens = { { "V + <Space>f", "verb", "Format Blok" }, { "<Space>f", "key", "Format Ceo Fajl" } },
+        desc = "Visual <Space>f formatira SAMO selektovani YAML blok (yamlfmt); Normal <Space>f ceo fajl",
+    },
+    ["yaml_diag"] = {
+        tokens = { { "<Space>qb", "verb", "Trouble Lista" }, { "]d / [d", "key", "Skok na gresku" }, { "<Space>vd", "key", "Opis" } },
+        desc = "live validacija celog YAML fajla (yamllint + LSP) — hvata lose indentacije i sintaksu bez :w!",
+    },
+    ["ysiwj"] = {
+        tokens = { { "ys", "verb", "You Surround" }, { "i", "mod", "Inside" }, { "w", "obj", "Word" }, { "j", "obj", '"{{ }}"' } },
+        desc = 'Jinja2 surround: ysiwj -> "{{ rec }}", ysiwJ -> {{ rec }}, ysiw% -> {% rec %}',
+    },
+    ["dsj"] = {
+        tokens = { { "ds", "verb", "Delete Surround" }, { "j / J / %", "obj", "Jinja2" } },
+        desc = 'obrisi Jinja2 omotac oko vrednosti (dsj skida "{{ }}", dsJ skida {{ }})',
+    },
+    ["vblock"] = {
+        tokens = { { "<C-v>", "verb", "Visual Block" }, { "4j", "mod", "kolona dole" }, { "I / A / x", "key", "Insert / Append / Del" } },
+        desc = "edituj ISTU kolonu na vise linija odjednom (posle <Esc> primeni se na sve!)",
+    },
+    ["macro"] = {
+        tokens = { { "qa", "verb", "Snimi u 'a'" }, { "...q", "mod", "Zaustavi" }, { "4@a", "key", "Ponovi 4x" } },
+        desc = "snimi niz poteza u registar 'a' pa ga pusti na N linija jednim pritiskom!",
+    },
+    ["named_reg"] = {
+        tokens = { { '"ayi"', "verb", "Yank u reg 'a'" }, { '"byi"', "verb", "Yank u reg 'b'" }, { '"ap / "bp', "key", "Paste a / b" } },
+        desc = "nosi 2 ili vise razlicitih vrednosti u imenovanim registrima a-z istovremeno!",
+    },
+    ["split"] = {
+        tokens = { { "<C-w>v", "key", "Vertical Split" }, { "<C-w>h / l", "mod", "Levo / Desno" }, { "<Space>pf", "key", "Otvori fajl" } },
+        desc = "otvori dva fajla jedan pored drugog (npr. vars/prod.yaml i playbook) pa kopiraj uzivo",
+    },
+    ["git_pro"] = {
+        tokens = { { "<Space>gl", "verb", "Lazygit" }, { "<Space>gs", "key", "Fugitive" }, { "<Space>ghp/r/b", "key", "Preview/Reset/Blame" } },
+        desc = "kompletan Git workflow bez izlaska iz Neovima (Gitsigns + Lazygit + Fugitive)",
     },
     ["J"] = {
         tokens = { { "J", "verb", "Join Lines" } },
@@ -512,11 +548,11 @@ function M.on_key(token, mode)
                 return
             elseif token == ">" then
                 reset_chord()
-                hud_complete({ { "V", "verb", "Visual" }, { ">", "verb", "Indent" } }, "uvuci selekciju udesno (ponovi sa '.')")
+                hud_complete({ { "V", "verb", "Visual" }, { ">", "verb", "Indent (+2 sp)" } }, "uvuceno udesno — selekcija ostaje aktivna (tapkaj >/< pa <Esc>)")
                 return
             elseif token == "<" then
                 reset_chord()
-                hud_complete({ { "V", "verb", "Visual" }, { "<", "verb", "Outdent" } }, "izvuci selekciju ulevo (ponovi sa '.')")
+                hud_complete({ { "V", "verb", "Visual" }, { "<", "verb", "Outdent (-2 sp)" } }, "izvuceno ulevo — selekcija ostaje aktivna (tapkaj >/< pa <Esc>)")
                 return
             elseif token == "i" or token == "a" then
                 chord.seq = "v" .. token
@@ -553,7 +589,7 @@ function M.on_key(token, mode)
             elseif token == "y" then
                 hud_complete({ { "<Space>y", "verb", "Clipboard Yank" } }, "kopirano u sistemski clipboard!")
             elseif token == "f" then
-                hud_complete({ { "<Space>f", "verb", "Format" } }, "formatiraj selektovani blok (Conform)")
+                hud_complete({ { "V + <Space>f", "verb", "Format Blok" } }, "formatiraj SAMO selektovani blok (yamlfmt / Conform)")
             end
             return
         end
@@ -575,7 +611,23 @@ function M.on_key(token, mode)
     if chord.seq == "" then
         if token == "V" then
             reset_chord()
-            hud_pending({ { "V", "verb", "Visual Line" } }, "J/K (pomeri) | >/< (uvuci) | gc (komentar)")
+            hud_pending({ { "V", "verb", "Visual Line" } }, "J/K (pomeri) | >/< (uvuci) | gc (komentar) | <Space>f (format)")
+            return
+        elseif token == "<c-v>" then
+            reset_chord()
+            hud_pending({ { "<C-v>", "verb", "Visual Block" } }, "j/k (kolona) -> I (insert pocetak) | A (kraj) | x (obrisi) -> <Esc>")
+            return
+        elseif token == "q" then
+            chord.seq = "q"
+            hud_pending({ { "q", "verb", "Makro" } }, "ukucaj slovo registra (npr. a za snimanje) ili si upravo zaustavio snimanje!")
+            return
+        elseif token == "@" then
+            chord.seq = "@"
+            hud_pending({ { "@", "verb", "Pusti Makro" } }, "ukucaj slovo registra (npr. a -> @a, ili @ za poslednji)")
+            return
+        elseif token == '"' then
+            chord.seq = '"'
+            hud_pending({ { '"', "mod", "Registar" } }, "slovo a-z (npr. \"ayi\" za yank u a, \"ap za paste iz a)")
             return
         elseif token == "." then
             reset_chord()
@@ -647,7 +699,7 @@ function M.on_key(token, mode)
             return
         elseif token == "f" then
             reset_chord()
-            hud_complete({ { "<Space>f", "verb", "Format" } }, "formatiraj bafer (Conform)")
+            hud_complete({ { "<Space>f", "verb", "Format Ceo Fajl" } }, "formatiraj ceo fajl (Conform / yamlfmt)")
             return
         elseif token == "u" then
             reset_chord()
@@ -688,6 +740,61 @@ function M.on_key(token, mode)
     elseif s == "<space>vc" and token == "a" then
         reset_chord()
         hud_complete({ { "<Space>vca", "verb", "Code Action" } }, "ponudi brzu LSP popravku")
+        return
+    elseif s == "<space>q" then
+        reset_chord()
+        if token == "b" then
+            hud_complete({ { "<Space>qb", "verb", "Trouble Buffer" } }, "lista SVIH gresaka i losih indentacija u ovom fajlu!")
+        elseif token == "q" then
+            hud_complete({ { "<Space>qq", "verb", "Trouble Workspace" } }, "lista svih dijagnostika u projektu")
+        elseif token == "s" then
+            hud_complete({ { "<Space>qs", "key", "Trouble Symbols" } }, "stablo simbola u ovom fajlu")
+        end
+        return
+    elseif s == "<space>p" and token == "d" then
+        reset_chord()
+        hud_complete({ { "<Space>pd", "key", "Diagnostics Picker" } }, "fuzzy pretraga svih gresaka u projektu")
+        return
+    elseif s == "<space>g" then
+        if token == "l" then
+            reset_chord()
+            hud_complete({ { "<Space>gl", "verb", "Lazygit" } }, "otvori Lazygit TUI (izlaz sa q)")
+            return
+        elseif token == "s" then
+            reset_chord()
+            hud_complete({ { "<Space>gs", "verb", "Fugitive :Git" } }, "otvori Git status u Vim baferu (izlaz sa q)")
+            return
+        elseif token == "h" then
+            chord.seq = "<space>gh"
+            hud_pending({ { "<Space>gh", "verb", "Git Hunk" } }, "p (preview) | r (reset) | s (stage) | b (blame)")
+            return
+        end
+        reset_chord()
+        return
+    elseif s == "<space>gh" then
+        reset_chord()
+        if token == "p" then
+            hud_complete({ { "<Space>ghp", "verb", "Preview Hunk" } }, "prikazi diff samo ove izmene u floatu")
+        elseif token == "r" then
+            hud_complete({ { "<Space>ghr", "verb", "Reset Hunk" } }, "hirurski vrati SAMO ovaj hunk na git HEAD!")
+        elseif token == "b" then
+            hud_complete({ { "<Space>ghb", "key", "Git Blame" } }, "prikazi ko i kada je menjao ovu liniju")
+        elseif token == "s" then
+            hud_complete({ { "<Space>ghs", "verb", "Stage Hunk" } }, "dodaj samo ovaj hunk u git stage")
+        end
+        return
+    elseif s == "q" and token:match("^[a-z]$") then
+        reset_chord()
+        hud_complete({ { "q" .. token, "verb", "Snimam Makro '" .. token .. "'" } }, "uradi korake pa pritisni q da zaustavis, i @" .. token .. " za replay!")
+        return
+    elseif s == "@" and (token:match("^[a-z@]$")) then
+        reset_chord()
+        local label = (cnt ~= "" and cnt or "") .. "@" .. token
+        hud_complete({ { label, "verb", "Replay Makro" } }, "ponovi snimljeni makro iz registra '" .. token .. "'!")
+        return
+    elseif s == '"' and token:match("^[a-z]$") then
+        reset_chord()
+        hud_pending({ { '"' .. token, "mod", "Registar '" .. token .. "'" } }, "sad y (kopiraj u " .. token .. ") ili p (zalepi iz " .. token .. ")!")
         return
     end
 
@@ -1057,7 +1164,9 @@ function M.show_grammar()
     add_line(doc, { { " 5. TVOJ CONFIG SUPER-MOCI (Leader = <Space>)", "section" } })
     add_line(doc, { { "    [vi\"<Space>p]", "key" }, { " Paste bez gubitka yanka     ", "text" }, { "[<Space>dd]", "key" }, { " Obrisi u crnu rupu (cuva yank)", "text" } })
     add_line(doc, { { "    [<Space>s]", "key" }, { "    Zameni rec svuda u fajlu    ", "text" }, { "[2<Space>+]", "key" }, { " Povecaj broj za +2 (tmux-safe!)", "text" } })
-    add_line(doc, { { "    [V + J/K]", "key" }, { "     Pomeraj blok gore/dole      ", "text" }, { "[V + > .]", "key" }, { "   Uvuci blok (+ '.' ponovi!)", "text" } })
+    add_line(doc, { { "    [V + J/K]", "key" }, { "     Pomeraj blok (cuva YAML!)   ", "text" }, { "[V + >/<]", "key" }, { "   Uvuci/izvuci (ostaje selektovano)", "text" } })
+    add_line(doc, { { "    [V + <Space>f]", "key" }, { "Formatiraj YAML blok        ", "text" }, { "[<Space>f]", "key" }, { "  Formatiraj ceo fajl (Conform)", "text" } })
+    add_line(doc, { { "    [<Space>qb]", "key" }, { "   Sve greske u fajlu (Trouble)", "text" }, { "[]d / <Space>vd]", "key" }, { " Skok + opis greske (yamllint/LSP)", "text" } })
 
     add_line(doc, { { "", "text" } })
     add_line(doc, { { " " .. string.rep("─", 72), "dim" } })

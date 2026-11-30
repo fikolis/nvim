@@ -376,13 +376,15 @@ M.k8s = {
         tip = "Ako ovde pritisnes obican `dd`, izgubices `512Mi` iz registra. `<Space>dd` je navika koja stedi hiljade ponovnih kopiranja.",
     },
     [8] = {
-        patterns = { "V+indent" },
+        patterns = { "V+indent", "yaml_format", "yaml_diag" },
         steps = {
-            "Stani na `requests:` (trenutno na 0 razmaka), pritisni `V2j` da selektujes sve 3 linije (`requests`, `cpu`, `memory`).",
-            "Pritisni `>` -> ceo blok se uvlaci za 2 razmaka (`requests` na 2, `cpu/memory` na 4).",
-            "Pritisni `.` (Dot Repeat!) -> ponavlja indent jos jednom! Sada je `requests:` na tacno 4 razmaka, a `cpu` i `memory` na 6!",
+            "Prvo proveri validaciju celog fajla: pritisni `<Space>qb` (Trouble lista gresaka) ili `]d` + `<Space>vd` — `yamllint` i `yamlls` uzivo pokazuju lose uvlacenje!",
+            "Stani na `requests:` (trenutno na 0 razmaka) i selektuj sve 3 linije sa `V2j`.",
+            "Nacin A (rucno poravnanje): tapni `>` dva puta (`>>`) — tvoj `>gv` remap drzi selekciju aktivnom dok ne legne na tacno 4/6 razmaka, pa `<Esc>`!",
+            "Nacin B (auto-format bloka): dok su te 3 linije selektovane ispod parent kljuca `resources:`, pritisni `<Space>f` -> `yamlfmt` formatira SAMO taj blok i uvlaci ga pod `resources:`!",
+            "Za formatiranje CELOG validnog fajla u Normal modu pritisni `<Space>f`.",
         },
-        tip = "Taster `.` (tacka) je najpodcenjenija komanda u Vimu: ponavlja poslednju promenu! `V2j>` pa `.` resava YAML indent za sekund.",
+        tip = "U YAML-u: `V + >/<` je najbrze poravnanje (ostaje selektovano!), `V + <Space>f` formatira selektovani blok, a `<Space>qb` / `]d` uzivo hvata svaku losu indentaciju!",
     },
     [9] = {
         patterns = { "ciw", "gcc" },
@@ -588,13 +590,13 @@ M.ansible = {
         tip = "Pomeranje celog Ansible taska odjednom: `V3j` selektuje ceo blok, a `J`/`K` ga seli bez ijedne greske u uvlacenju!",
     },
     [4] = {
-        patterns = { "ysiw\"", "cs'\"", "ds)", "ciw" },
+        patterns = { "ysiwj", "ysiw\"", "cs'\"", "ds)" },
         steps = {
-            'Na `src: app_src` stani na `app_src` -> `ysiw{` (`{ app_src }`) -> `ysa{}` (`{{ app_src }}`) -> `ysa{"` (`"{{ app_src }}"`)! (Ili jednostavno `ciw` -> `"{{ app_src }}"`).',
+            'Na `src: app_src` stani na `app_src` -> `ysiwj` (tvoj Jinja2 surround!) odmah daje `"{{ app_src }}"` u 1 potezu! (Standardni nacin: `ysiw{` -> `ysa{}` -> `ysa{"`).',
             "Na `dest: '/etc/nginx/conf.d/app.conf'` -> `cs'\"` (Change Surround `'` u `\"`).",
             'Na `mode: ("0644")` -> `ds)` (Delete Surround `)`) -> `"0644"`.',
         },
-        tip = "Zasto `ysa{}` a ne opet `ysiw{`? `a{` = Around `{ }` (hvata CEO prethodni sloj), a zatvorena `}` obavija BEZ dodatnih razmaka -> `{{ app_src }}`!",
+        tip = "Tvoj config ima custom Jinja2 surround u surround.lua: `ysiwj` = `\"{{ rec }}\"`, `ysiwJ` = `{{ rec }}`, `ysiw%` = `{% rec %}`!",
     },
     [5] = {
         patterns = { 'yi"', 'vi"', "<leader>p", "ciw", "cmp" },
@@ -635,13 +637,14 @@ M.ansible = {
         tip = "Za zamenu jedne cifre kao `\"0\"` u `\"1\"`, `f0r1` (Find `0`, Replace `1`) je jos brze od `ci\"`!",
     },
     [9] = {
-        patterns = { "ciw", "V+JK", "gcc", 'ci"' },
+        patterns = { "ciw", "V+JK", "V+indent", "yaml_diag", "gcc", 'ci"' },
         steps = {
             "Na `become: false` -> `ciw` `true`. Na `failed_when: false` -> `gcc`.",
             'U `rescue:` na `msg: "TODO"` -> `ci"` `Rollback triggered`. U `always:` na `state: touch` -> `ciw` `absent`.',
-            "Poredjaj blokove (`block:` gore na 1. mesto, `rescue:` u sredinu, `always:` na dno) selektujuci ceo blok sa `V` + `j` pa `J`/`K` (pazi da `- ` ostane na `block:`!).",
+            "Poredjaj blokove (`block:` -> `rescue:` -> `always:`) sa `V` + `J`/`K` (tvoj `J`/`K` u YAML-u cuva indentaciju!), pa prebaci `- ` sa `always:` na `- block:`.",
+            "Proveri sa `<Space>qb` ili `]d` (live `yamllint`) da li je indentacija cista bez gresaka!",
         },
-        tip = "Kad premestas YAML sekciju koja pocinje sa `- `, obrati paznju da crtica ostane na prvom kljucu itema (`- block:`).",
+        tip = "Za validaciju YAML strukture i losih razmaka uvek koristi `<Space>qb` (lista gresaka) ili `]d` + `<Space>vd` — `yamlfmt` samo ulepsava sintaksno validan YAML!",
     },
     [10] = {
         patterns = { "ciw", "ds)", 'ci"', 'yi"', "<leader>p", "gcc" },
@@ -654,14 +657,14 @@ M.ansible = {
         tip = "Unutar stringa `\"PermitRootLogin yes\"`, `ciw` na reci `yes` menja SAMO tu jednu rec bez kucanja celog stringa!",
     },
     [11] = {
-        patterns = { 'ci"', "ciw", "gcc", "V+indent" },
+        patterns = { 'ci"', "ciw", "gcc", "V+indent", "yaml_format", "yaml_diag" },
         steps = {
             'Na `name: "backup-db.service"` stani na `service` -> `ciw` `timer` + `<C-c>` -> `"backup-db.timer"`!',
-            "Na `enabled: false` -> `ciw` `true`, na `daemon_reload: false` -> `.`, na `state: stopped` -> `ciw` `started`.",
-            "Na `# masked: false` -> `gcc` (otkomentarisi).",
-            "Selektuj sve 4 linije (`enabled`, `daemon_reload`, `state`, `masked`) sa `V3j` i pritisni `>` -> sve 4 idu na tacno 8 razmaka!",
+            "Na `enabled: false` -> `ciw` `true`, na `daemon_reload: false` -> `.`, na `state: stopped` -> `ciw` `started`, na `# masked: false` -> `gcc`.",
+            "Selektuj sve 4 linije (`enabled`, `daemon_reload`, `state`, `masked`) sa `V3j` i tapni `>` -> idu na tacno 8 razmaka (selekcija ostaje aktivna dok ne pritisnes `<Esc>`!).",
+            "Proveri validaciju celog fajla sa `<Space>qb` (ili `]d` + `<Space>vd`), a za sredjivanje razmaka unutar jednog taska probaj `V` + `<Space>f` (ili Normal `<Space>f` za ceo fajl).",
         },
-        tip = "U `\"backup-db.service\"` tacka deli reci, pa `ciw` na `service` menja samo ekstenziju u `timer` za 1 sekund!",
+        tip = "Kombinacija za YAML bez muke: `V`+`>/<` za pomeranje bloka levo/desno, `V`+`<Space>f` za format bloka, `<Space>f` za ceo fajl, `<Space>qb` za live proveru gresaka!",
     },
     [12] = {
         patterns = { 'ci"', "cs'\"", "V+JK", "gcc" },
@@ -797,6 +800,149 @@ M.ansible = {
             '7) Iz handlera `"Notify SRE Slack"` -> `yi"`, pa na oba `notify: "FIXME"` po `vi"<Space>p`!',
         },
         tip = "GRAND MASTER! Sada znas ceo Vim jezik — sve 83 vezbe u Core, K8s i Ansible su varijacije istih 10 obrazaca!",
+    },
+}
+
+-- ============================================================================
+-- DEVOPS PRO DOJO (15 MISIJA — J2 + GIT + MACROS + VISUAL BLOCK + MULTI-FILE)
+-- ============================================================================
+M.pro = {
+    [1] = {
+        patterns = { "ysiwj", "ciw" },
+        steps = {
+            'Stani na `app_domain` i ukucaj `ysiwj` (tvoj custom Jinja2 surround!) -> odmah postaje `"{{ app_domain }}"`.',
+            'Stani na `worker_processes` (unutar navodnika) i ukucaj `ysiwJ` (veliko `J` = bez spoljnih navodnika!) -> `"{{ worker_processes }}"`.',
+            'Na `guard_tpl: "if_tls"` stani na `if_tls` -> `ysiw%` daje `"{% if_tls %}"`, pa promeni `if_tls` u `if enable_tls` (`ciw` -> `if enable_tls` + `<C-c>`).',
+        },
+        tip = "Tvoj `surround.lua` ima 3 Jinja2 precice: `ysiwj` = `\"{{ }}\"`, `ysiwJ` = `{{ }}`, `ysiw%` = `{% %}`!",
+    },
+    [2] = {
+        patterns = { "dsj", "ci'", "ysiwj" },
+        steps = {
+            'Stani bilo gde unutar `static_port: "{{ 443 }}"` i ukucaj `dsj` (Delete Surround `j`) -> skida `"{{ }}"` odjednom, ostaje cisto `443`!',
+            "Na `fallback_port` stani na tu liniju i ukucaj `ci'` (Change Inside `' '`) -> `8080` + `<C-c>`.",
+            'Na `tls_expr: tls_mode` stani na `tls_mode` i ukucaj `ysiwj` -> `"{{ tls_mode }}"`.',
+        },
+        tip = "Kao sto `ysiwj` dodaje `\"{{ }}\"`, tako `dsj` skida ceo `\"{{ }}\"` omotac u jednom potezu!",
+    },
+    [3] = {
+        patterns = { "split", 'yi"', "<leader>p" },
+        steps = {
+            "Otvori vertical split sa `<C-w>v`, pa pritisni `<Space>pf`, kucaj `prod.yaml` i pritisni `<Enter>` (otvara `learning/ansible_pro/vars/prod.yaml`).",
+            'U `prod.yaml` stani na `prod_tls_cert` -> `yi"`, predji levo sa `<C-w>h`, pa na `"TODO_CERT"` uradi `vi"<Space>p`!',
+            'Predji opet desno (`<C-w>l`), kopiraj `"8443"` sa `yi"`, zatvori split (`:q`), pa na `"TODO_PORT"` uradi `vi"<Space>p`!',
+        },
+        tip = "Side-by-side rad bez tabova: `<C-w>v` (split), `<C-w>h`/`<C-w>l` (levo/desno), `:q` (zatvori split).",
+    },
+    [4] = {
+        patterns = { "vblock", "V2jgc" },
+        steps = {
+            'Stani tacno na slovo `w` u `- "web-01"`. Pritisni `<C-v>` (Visual Block), pa `4j` (spusti selekciju na svih 5 linija).',
+            "Pritisni veliko `I` (Insert na pocetku bloka), ukucaj `prod-`, pa pritisni `<Esc>` -> SVIH 5 linija odjednom postaju `prod-web-01` .. `prod-web-05`!",
+            'Za `extra_nodes`: stani na `#` u `# - "node-a"`, pritisni `<C-v>2jlx` (obrise `# ` kolonu sa sve 3 linije) ili `V2jgc`.',
+        },
+        tip = "Visual Block (`<C-v>` + `j` + `I` + tekst + `<Esc>`) je magija za inventory fajlove, IP liste i dodavanje prefiksa/sufiksa na N linija!",
+    },
+    [5] = {
+        patterns = { "macro" },
+        steps = {
+            'Stani na prvu liniju `- "APP_ENV=prod"` (na pocetak linije `0`).',
+            "Snimi makro u registar `a`: pritisni `qa` -> `f=` (nadji `=`) -> `r:` (zameni sa `:`) -> `a ` (dodaj razmak posle `:`) -> `<Esc>` -> `j0` (sidji na sledecu liniju) -> `q` (zaustavi snimanje!).",
+            "Sada kursor vec stoji na 2. liniji! Pritisni `4@a` -> Vim munjevito ponavlja makro na sve preostale 4 linije!",
+        },
+        tip = "Zlatno pravilo makroa: uvek zavrsi makro sa `j0` (sledeca linija, kolona 0) — onda `4@a` ili `100@a` obradjuje ceo fajl bez greske!",
+    },
+    [6] = {
+        patterns = { "named_reg", 'vi"' },
+        steps = {
+            'Stani na `src_app_port: "8443"` i ukucaj `"ayi"` (kopiraj unutar `" "` u registar `a`).',
+            'Sidji na `src_metrics_port: "9090"` i ukucaj `"byi"` (kopiraj u registar `b`).',
+            'Na `api_port` i `web_port`: `vi""ap` (zalepi iz `a`!). Na `prom_port` i `health_port`: `vi""bp` (zalepi iz `b`!).',
+        },
+        tip = "Imas 26 imenovanih registara (`a`-`z`)! Stavljanje `\"a` ispred `y` ili `p` ti omogucava da nosis vise razlicitih vrednosti odjednom.",
+    },
+    [7] = {
+        patterns = { "yaml_diag", "V+indent" },
+        steps = {
+            "Pritisni `<Space>qb` -> otvara Trouble sa live `yamllint` greskama (radi i bez snimanja!). Zatvori/otvori opet sa `<Space>qb`.",
+            "Pritisni `]d` (skok na gresku) i `<Space>vd` (opis greske u floatu).",
+            "Stani na `state: started`, selektuj obe lose uvuvene linije (`Vj`) i tapni `>` (tvoj `>gv` remap drzi selekciju aktivnom!) dok ne dodju na tacno 8 razmaka ispod `name: nginx`, pa `<Esc>`.",
+        },
+        tip = "Kombo za bilo koju YAML gresku: `<Space>qb` (vidi sve), `]d` (skoci), `V + >/<` (poravnaj dok ne nestane crvena greska!).",
+    },
+    [8] = {
+        patterns = { "yaml_format" },
+        steps = {
+            "Stani na `- name:    Deploy messy task`.",
+            "Selektuj tacno 4 linije tog taska sa `V3j`.",
+            "Pritisni `<Space>f` -> tvoj Visual YAML formatter provlaci SAMO te 4 linije kroz `yamlfmt` i sredjuje i razmake i uvlacenje!",
+        },
+        tip = "Visual `V` + `<Space>f` formatira SAMO selektovani YAML blok (bez diranja ostatka fajla); Normal `<Space>f` formatira ceo fajl.",
+    },
+    [9] = {
+        patterns = { "zen_undo", 'ci"' },
+        steps = {
+            'Na `db_host: "pg-old"` uradi `ci"` -> `pg-canary` + `<C-c>`.',
+            'Pritisni `u` (undo nazad na `"pg-old"`), pa uradi `ci"` -> `pg-broken` + `<C-c>` (sad imas 2 paralelne grane!).',
+            'Pritisni `<Space>u` (Undotree), izaberi staru granu gde pise `"pg-canary"`, pa zatvori Undotree (`<Space>u` ili `q`).',
+        },
+        tip = "Ako si obrisao dobar blok pa nastavio da kucas, obican `u` ga ne vraca — `<Space>u` (Undotree) cuva SVAKU granu istorije!",
+    },
+    [10] = {
+        patterns = { "oil" },
+        steps = {
+            "Pritisni `-` da otvoris `learning/ansible_pro/` u Oil-u.",
+            "Sidji na `templates/` -> `<Enter>`, pa otvori `nginx.conf.j2` (`<Enter>`) — vidi pravi Jinja2 sablon!",
+            "Vrati se nazad na `learn_devops_pro.yaml` sa `<C-o>` (ili `-` pa `-` pa `<Enter>` na fajlu).",
+        },
+        tip = "Oil tretira foldere kao tekst: pritisni `-` da vidis okolne fajlove u roli, `<Enter>` da udjes, `<C-o>` da se vratis nazad.",
+    },
+    [11] = {
+        patterns = { "harpoon" },
+        steps = {
+            "Dok si u `learn_devops_pro.yaml`, pritisni `<Space>a` (pinuj kao #1).",
+            "Otvori `vars/prod.yaml` (`<Space>pf`) -> `<Space>a` (#2). Otvori `templates/nginx.conf.j2` (`<Space>pf`) -> `<Space>a` (#3).",
+            "Pritisni `<C-e>` da vidis Harpoon listu (`q` izlaz), pa preleti izmedju sva 3 fajla sa `<C-j>`, `<C-k>`, `<C-h>`!",
+        },
+        tip = "U realnoj Ansible roli uvek skaces izmedju `tasks/main.yml`, `vars/main.yml` i `templates/*.j2` — Harpoon ih drzi na 1 pritisak!",
+    },
+    [12] = {
+        patterns = { "grep", 'ci"' },
+        steps = {
+            "Stani na `PRO_SECRET_TOKEN_NAME` i pritisni `<Space>pws` (ili `<Space>ps` pa kucaj `PRO_SECRET_TOKEN_NAME`).",
+            "U rezultatima pretrage videces tacnu vrednost `vault-rhel9-ops-42` u `vars/prod.yaml` i `nginx.conf.j2` (`<Esc>` za izlaz).",
+            'Na `discovered_token: "FIND_ME_WITH_GREP"` uradi `ci"` -> `vault-rhel9-ops-42` + `<C-c>`.',
+        },
+        tip = "Kad trazis odakle dolazi neka Ansible promenljiva u ogromnom repou, stani na nju i pritisni `<Space>pws`!",
+    },
+    [13] = {
+        patterns = { "git_pro", 'ci"' },
+        steps = {
+            'Na `git_canary_flag: "clean"` uradi `ci"` -> `dirty_test` + `<C-c>` (primeti zeleni/zuti znak u levoj koloni od Gitsigns!).',
+            "Pritisni `<Space>ghp` (Preview Hunk) da vidis tacan git diff te linije u floatu, i `]h` (Next Hunk).",
+            'Pritisni `<Space>ghr` (Reset Hunk) -> Gitsigns hirurski vraca SAMO tu liniju nazad na `"clean"` bez diranja ostatka fajla!',
+        },
+        tip = "`<Space>ghr` je najbolji prijatelj kad u velikom fajlu ostavis jedan debug print i zelis da revertujes SAMO njega!",
+    },
+    [14] = {
+        patterns = { "git_pro" },
+        steps = {
+            "Pritisni `<Space>gl` -> otvara Lazygit (mozes gledati fajlove, diffove, branch-eve, commit log; izadji sa `q`).",
+            "Pritisni `<Space>gs` -> otvara Fugitive `:Git` status (izadji sa `q`).",
+            "Stani na `blame_target` i pritisni `<Space>ghb` -> prikazuje Git Blame za tu liniju!",
+        },
+        tip = "Kombinacija: `<Space>ghp`/`<Space>ghr` za brze izmene u liniji, a `<Space>gl` (Lazygit) kad pravis commit, rebase ili proveravas branch!",
+    },
+    [15] = {
+        patterns = { "ysiwj", "vblock", "<leader>dd", "gcc", "yaml_format", "harpoon" },
+        steps = {
+            '1) Na `nginx_host` -> `ysiwj` (`"{{ nginx_host }}"`); na `nginx_workers` -> `ysiwJ` (`"{{ nginx_workers }}"`).',
+            '2) Skoči u `vars/prod.yaml` (Harpoon `<C-k>` ili `<Space>pf`) i proveri `prod_release_version` -> `"v4.8.2"`, pa zameni `"TODO_VER"`.',
+            "3) Na `boss_trash_15` -> `<Space>dd` (crna rupa); na `debug_dump: true` -> `gcc`.",
+            '4) Stani na `z` u `"zone-a"` -> `<C-v>2j` -> `Ieu-` -> `<Esc>` -> sve 3 postaju `"eu-zone-a"`, `"eu-zone-b"`, `"eu-zone-c"`!',
+            "5) Selektuj 4 linije taska `Reload web` sa `V3j` i pritisni `<Space>f` -> `yamlfmt` formatira ceo blok!",
+        },
+        tip = "SVAKA CAST! Sad vladas celim DevOps Neovim arsenalom: Jinja2 + Visual Block + Makroi + Trouble + Oil + Harpoon + Grep + Git!",
     },
 }
 

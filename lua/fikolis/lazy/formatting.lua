@@ -1,16 +1,30 @@
-local YAML_FTS = {
-    yaml = true,
+local PARENT_SNAP_FTS = {
     ["yaml.ansible"] = true,
     ["yaml.kubernetes"] = true,
 }
 
+local function is_yaml_ft(ft)
+    return ft == "yaml" or (type(ft) == "string" and ft:match("^yaml%.") ~= nil and ft ~= "yaml.jinja")
+end
+
 local function format_yaml_visual_range()
     local buf = vim.api.nvim_get_current_buf()
-    local l1 = vim.fn.line("v")
-    local l2 = vim.fn.line(".")
+    local m = vim.api.nvim_get_mode().mode:sub(1, 1)
+    local l1, l2
+    if m == "v" or m == "V" or m == "\22" then
+        l1 = vim.fn.line("v")
+        l2 = vim.fn.line(".")
+        vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)
+    else
+        -- Which-Key v3 exits Visual mode before invoking the callback; use last visual marks
+        l1 = vim.fn.line("'<")
+        l2 = vim.fn.line("'>")
+    end
     local s, e = math.min(l1, l2), math.max(l1, l2)
-    -- Leave visual mode cleanly
-    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)
+    if s < 1 or e < s then
+        vim.notify("Nema aktivne Visual selekcije za YAML formatiranje.", vim.log.levels.WARN)
+        return
+    end
 
     if vim.fn.executable("yamlfmt") ~= 1 then
         vim.notify("yamlfmt nije instaliran (brew install yamlfmt).", vim.log.levels.WARN)
@@ -19,8 +33,12 @@ local function format_yaml_visual_range()
 
     local lines = vim.api.nvim_buf_get_lines(buf, s - 1, e, false)
     local min_indent = nil
+    local first_nonempty = nil
     for _, line in ipairs(lines) do
         if line:match("%S") then
+            if not first_nonempty then
+                first_nonempty = line
+            end
             local spaces = #(line:match("^( *)") or "")
             if not min_indent or spaces < min_indent then
                 min_indent = spaces
@@ -28,7 +46,29 @@ local function format_yaml_visual_range()
         end
     end
     min_indent = min_indent or 0
-    local prefix = string.rep(" ", min_indent)
+
+    -- For K8s & Ansible YAML, align a selected child block to the generic YAML parent key (`...:`)
+    -- directly above it (no hardcoded key names).
+    local target_indent = min_indent
+    if PARENT_SNAP_FTS[vim.bo[buf].filetype] then
+        for i = s - 1, 1, -1 do
+            local prev = vim.api.nvim_buf_get_lines(buf, i - 1, i, false)[1] or ""
+            local stripped = prev:gsub("%s+#.*$", "")
+            if stripped:match("%S") and not prev:match("^%s*#") then
+                if stripped:match(":%s*$") then
+                    local prev_spaces = #(prev:match("^( *)") or "")
+                    if prev:match("^%s*-%s+") then
+                        local is_list_child = first_nonempty and first_nonempty:match("^%s*-%s+") ~= nil
+                        target_indent = prev_spaces + (is_list_child and 4 or 2)
+                    else
+                        target_indent = prev_spaces + 2
+                    end
+                end
+                break
+            end
+        end
+    end
+    local prefix = string.rep(" ", target_indent)
 
     local dedented = {}
     for _, line in ipairs(lines) do
@@ -46,7 +86,7 @@ local function format_yaml_visual_range()
 
     if res.code ~= 0 then
         local err = vim.trim((res.stderr or "") ~= "" and res.stderr or (res.stdout or "nevalidan YAML"))
-        vim.notify("yamlfmt nije mogao da formatira blok: " .. err, vim.log.levels.WARN)
+        vim.notify("yamlfmt (linije " .. s .. "-" .. e .. "): " .. err, vim.log.levels.WARN)
         return
     end
 
@@ -61,25 +101,87 @@ local function format_yaml_visual_range()
         end
     end
 
+    local changed = (#out ~= #lines)
+    if not changed then
+        for i = 1, #out do
+            if out[i] ~= lines[i] then
+                changed = true
+                break
+            end
+        end
+    end
+
+    local diag_count = 0
+    for _, d in ipairs(vim.diagnostic.get(buf)) do
+        local dl = (d.lnum or -1) + 1
+        if dl >= s and dl <= e then
+            diag_count = diag_count + 1
+        end
+    end
+
+    if not changed then
+        if diag_count > 0 then
+            vim.notify(
+                string.format(
+                    "yamlfmt nema izmena (linije %d-%d), ali LSP prijavljuje %d gresaka u ovom bloku — vidi ]d ili <Space>qb.",
+                    s,
+                    e,
+                    diag_count
+                ),
+                vim.log.levels.WARN
+            )
+        else
+            vim.notify(
+                string.format("yamlfmt nema izmena za linije %d-%d (za pomeranje levo/desno: V + < ili >).", s, e),
+                vim.log.levels.INFO
+            )
+        end
+        return
+    end
+
     vim.api.nvim_buf_set_lines(buf, s - 1, e, false, out)
+    if diag_count > 0 then
+        vim.notify(
+            string.format("Formatiran YAML blok (linije %d-%d), ali LSP jos ima %d upozorenja/gresaka — vidi ]d.", s, e, diag_count),
+            vim.log.levels.WARN
+        )
+    else
+        vim.notify(string.format("Formatiran YAML blok (linije %d-%d).", s, e), vim.log.levels.INFO)
+    end
 end
 
 return {
     "stevearc/conform.nvim",
+    event = { "BufReadPre", "BufNewFile" },
     cmd = "ConformInfo",
     keys = {
         {
             "<leader>f",
             function()
-                local m = vim.api.nvim_get_mode().mode:sub(1, 1)
-                if (m == "v" or m == "V" or m == "\22") and YAML_FTS[vim.bo.filetype] then
+                require("conform").format({ async = true, lsp_format = "fallback" }, function(err)
+                    if err then
+                        vim.notify("Format greska: " .. tostring(err), vim.log.levels.WARN)
+                    end
+                end)
+            end,
+            mode = "n",
+            desc = "Format buffer (Conform/LSP)",
+        },
+        {
+            "<leader>f",
+            function()
+                if is_yaml_ft(vim.bo.filetype) then
                     format_yaml_visual_range()
                     return
                 end
-                require("conform").format({ async = true, lsp_format = "fallback" })
+                require("conform").format({ async = true, lsp_format = "fallback" }, function(err)
+                    if err then
+                        vim.notify("Format greska: " .. tostring(err), vim.log.levels.WARN)
+                    end
+                end)
             end,
-            mode = { "n", "v" },
-            desc = "Format buffer or visual YAML block (Conform/yamlfmt)",
+            mode = "x",
+            desc = "Format visual selection (Conform/yamlfmt)",
         },
     },
     opts = {

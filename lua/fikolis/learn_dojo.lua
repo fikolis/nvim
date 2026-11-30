@@ -9,7 +9,7 @@ local M = {}
 local NS = vim.api.nvim_create_namespace("learn_dojo_marks")
 
 local GAMES = {}
-local GAMES_ORDER = { "core", "k8s", "ansible" }
+local GAMES_ORDER = { "core", "k8s", "ansible", "pro" }
 
 local state = {
     player = "default",
@@ -1581,11 +1581,80 @@ end
 
 local last_handled = {}
 
+local TYPED_PRO = {
+    ["<space>qb"] = "p07:qb",
+    ["]d"] = "p07:d",
+    ["[d"] = "p07:d",
+    ["<space>vd"] = "p07:vd",
+    ["<space>u"] = "p09:u",
+    ["-"] = "p10:oil",
+    ["<space>a"] = "p11:add",
+    ["<c-e>"] = "p11:menu",
+    ["<c-j>"] = "p11:j",
+    ["<c-k>"] = "p11:k",
+    ["<c-h>"] = "p11:h",
+    ["<space>pws"] = "p12:grep",
+    ["<space>pWs"] = "p12:grep",
+    ["<space>ps"] = "p12:grep",
+    ["<space>ghp"] = "p13:ghp",
+    ["]h"] = "p13:h",
+    ["[h"] = "p13:h",
+    ["<space>ghr"] = "p13:ghr",
+    ["<space>gl"] = "p14:gl",
+    ["<space>gs"] = "p14:gs",
+    ["<space>ghb"] = "p14:ghb",
+}
+
+local ANY_BUF_PRO = {
+    ["p11:add"] = true,
+    ["p11:menu"] = true,
+    ["p11:j"] = true,
+    ["p11:k"] = true,
+    ["p11:h"] = true,
+    ["p14:gl"] = true,
+    ["p14:gs"] = true,
+}
+
 local function handle(token, mode)
-    if not state.session or state.game ~= "core" or token == nil or token == "" then
+    if not state.session or token == nil or token == "" then
         return
     end
     if mode:sub(1, 2) == "no" or mode:sub(1, 1) == "c" then
+        return
+    end
+
+    if state.game == "pro" then
+        if mode ~= "n" then
+            return
+        end
+        local id = TYPED_PRO[token]
+        if not id then
+            return
+        end
+        local uv = vim.uv or vim.loop
+        local now = uv and uv.hrtime and uv.hrtime() or 0
+        if now > 0 and last_handled[id] and (now - last_handled[id]) < 150000000 then
+            return
+        end
+        last_handled[id] = now
+        if not ANY_BUF_PRO[id] and not dojo_current() then
+            return
+        end
+        if id == "p11:add" then
+            local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ":t")
+            if name ~= "" and not state.harpoon_files[name] then
+                state.harpoon_files[name] = true
+                touch()
+            end
+            return
+        end
+        if mark_action(id) then
+            touch()
+        end
+        return
+    end
+
+    if state.game ~= "core" then
         return
     end
 
@@ -1705,7 +1774,7 @@ local function wrap_keymap_list(maps, target_buf)
     for _, m in ipairs(maps) do
         if m.expr ~= 1 and (not m.callback or not wrapped_cbs[m.callback]) then
             local token = norm_lhs(m.lhs)
-            local id = token and (token == "<c-h>" and "23:h" or TYPED[token])
+            local id = token and (token == "<c-h>" and "23:h" or TYPED[token] or TYPED_PRO[token])
             if id and not INSERT[id] then
                 local orig_cb = m.callback
                 local cmd = (not orig_cb and type(m.rhs) == "string")
@@ -2258,8 +2327,9 @@ function M.reset_level(target)
     state.pausing[buf] = was
 
     local prefix = string.format("%02d:", level_id)
+    local pro_prefix = string.format("p%02d:", level_id)
     for key in pairs(state.actions) do
-        if key:sub(1, #prefix) == prefix then
+        if key:sub(1, #prefix) == prefix or key:sub(1, #pro_prefix) == pro_prefix then
             state.actions[key] = nil
         end
     end
@@ -2269,6 +2339,8 @@ function M.reset_level(target)
         elseif level_id == 30 then
             state.ai_counts = {}
         end
+    elseif game.id == "pro" and level_id == 11 then
+        state.harpoon_files = {}
     end
     state.solved[tostring(level_id)] = nil
     state.announced[level_id] = nil
@@ -2294,7 +2366,7 @@ function M.reset_all()
 end
 
 local function check_oil(buf)
-    if not state.session or state.game ~= "core" then
+    if not state.session or (state.game ~= "core" and state.game ~= "pro") then
         return
     end
     if not buf or not vim.api.nvim_buf_is_valid(buf) then
@@ -2305,18 +2377,23 @@ local function check_oil(buf)
     if not is_oil then
         return
     end
-    local changed = mark_action("22:oil")
-    local dir = name:gsub("^oil://", "")
-    local ok, oil = pcall(require, "oil")
-    if ok and type(oil.get_current_dir) == "function" then
-        local got = oil.get_current_dir(buf)
-        if type(got) == "string" and got ~= "" then
-            dir = got
+    local changed = false
+    if state.game == "pro" then
+        changed = mark_action("p10:oil")
+    else
+        changed = mark_action("22:oil")
+        local dir = name:gsub("^oil://", "")
+        local ok, oil = pcall(require, "oil")
+        if ok and type(oil.get_current_dir) == "function" then
+            local got = oil.get_current_dir(buf)
+            if type(got) == "string" and got ~= "" then
+                dir = got
+            end
         end
-    end
-    dir = dir:gsub("\\", "/"):gsub("/+$", "")
-    if dir:match("lua/fikolis/lazy$") or dir:match("lua/fikolis/lazy/") then
-        changed = mark_action("22:lazy") or changed
+        dir = dir:gsub("\\", "/"):gsub("/+$", "")
+        if dir:match("lua/fikolis/lazy$") or dir:match("lua/fikolis/lazy/") then
+            changed = mark_action("22:lazy") or changed
+        end
     end
     if changed then
         touch()
@@ -2345,6 +2422,7 @@ function M.setup()
         ordered_lines = ordered_lines,
         count_plain = count_plain,
         code = code,
+        action = A,
     }
     GAMES.k8s = {
         id = "k8s",
@@ -2362,13 +2440,21 @@ function M.setup()
         comment = "#",
         levels = yaml_levels.ansible(yaml_helpers),
     }
+    GAMES.pro = {
+        id = "pro",
+        file = "learn_devops_pro.yaml",
+        rel = "learning/ansible_pro/learn_devops_pro.yaml",
+        title = "DevOps Pro (J2/Git/Macros)",
+        comment = "#",
+        levels = yaml_levels.pro(yaml_helpers),
+    }
     load_progress()
     define_hl()
 
     local group = vim.api.nvim_create_augroup("LearnDojo", { clear = true })
     vim.api.nvim_create_autocmd({ "BufRead", "BufNewFile", "BufWinEnter" }, {
         group = group,
-        pattern = { "*learn_nvim.lua", "*learn_k8s.yaml", "*learn_ansible.yaml" },
+        pattern = { "*learn_nvim.lua", "*learn_k8s.yaml", "*learn_ansible.yaml", "*learn_devops_pro.yaml" },
         callback = function(ev)
             attach(ev.buf)
             if vim.b[ev.buf].learn_dojo then
@@ -2449,6 +2535,24 @@ function M.setup()
                 end
                 check_oil(ev.buf)
                 if vim.b[ev.buf].learn_dojo == "core" and state.actions["22:oil"] and mark_action("22:back") then
+                    touch()
+                end
+            elseif state.game == "pro" then
+                if name:match("/prod%.yaml$") or name:match("^prod%.yaml$") then
+                    if mark_action("p03:prod") then
+                        touch()
+                    end
+                elseif name:match("/nginx%.conf%.j2$") or name:match("^nginx%.conf%.j2$") then
+                    if mark_action("p10:j2") then
+                        touch()
+                    end
+                end
+                check_oil(ev.buf)
+                if
+                    vim.b[ev.buf].learn_dojo == "pro"
+                    and (state.actions["p10:oil"] or state.actions["p10:j2"])
+                    and mark_action("p10:back")
+                then
                     touch()
                 end
             end

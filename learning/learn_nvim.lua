@@ -7,7 +7,7 @@
 --    3. Provera je automatska. Kad nivo prodje, pored naslova stane ✓.
 --       Delimican napredak je • i n/m. Winbar pokazuje skor i sta fali.
 --    4. `:Dojo` lista sve nivoe. `:DojoNext` skace na prvi nedovrsen.
---       `:DojoGames` bira igru (Lua Core 33 | K8s 25 | Ansible 25).
+--       `:DojoGames` bira igru (Lua Core 33 | K8s 25 | Ansible 25 | DevOps Pro 15).
 --       `g?` ili `:DojoHint` = vizuelni obrasci + RESENJE korak po korak za ovaj nivo!
 --       `:DojoGrammar` = cela Vim gramatika (Glagol + Opseg + Objekat).
 --       `:DojoCoach` = ukljuci/iskljuci live vizuelni HUD dok kucas precice (ON).

@@ -1,0 +1,319 @@
+---
+# ============================================================================
+#  NEOVIM DEVOPS PRO DOJO — 15 MISIJA (J2 + GIT + MACROS + MULTI-FILE!)
+# ============================================================================
+#  Bez ponavljanja `ciw` — svaki nivo uci NOVU realnu Neovim super-moc:
+#    - Tier 1 (1-3):   Jinja2 surround (`ysiwj`, `ysiwJ`, `ysiw%`, `dsj`) & Split sync
+#    - Tier 2 (4-6):   Visual Block (`<C-v>`), Makroi (`qa`/`@a`), Named Registers (`"a`/`"b`)
+#    - Tier 3 (7-9):   Live `yamllint` + Trouble (`<Space>qb`/`]d`), Format Bloka (`V+<Space>f`), Undotree (`<Space>u`)
+#    - Tier 4 (10-12): Multi-file Oil (`-`), Harpoon (`<Space>a`, `<C-j/k/h>`), Snacks Grep (`<Space>pws`/`<Space>ps`)
+#    - Tier 5 (13-15): Git Hunks (`<Space>ghp`/`]h`/`<Space>ghr`), Lazygit (`<Space>gl`), Fugitive (`<Space>gs`), Boss!
+#
+#  Komande:
+#    - `:DojoGames`         = menjaj igru (Lua Core 33 | K8s 25 | Ansible 25 | DevOps Pro 15)
+#    - `:Dojo` / `:DojoNext`= status svih misija / skok na prvu nedovrsenu
+#    - `g?` ili `:DojoHint` = vizuelni obrasci + RESENJE korak po korak za trenutni nivo!
+#    - `:DojoGrammar`       = cela Vim gramatika | `:DojoCoach` = live HUD (ON)
+#    - `:DojoResetLevel [N]`= vrati samo trenutni nivo na pocetak
+#
+#  Companion fajlovi u ovom folderu (`learning/ansible_pro/`):
+#    - `vars/prod.yaml`           (prave prod promenljive za Split, Harpoon i Grep!)
+#    - `templates/nginx.conf.j2`  (pravi Jinja2 sablon za Oil i Harpoon!)
+#    - `inventory.ini`            (pravi Ansible inventory!)
+# ============================================================================
+
+# ============================================================================
+#  TIER 1: JINJA2 (.j2) SURROUND & MULTI-FILE SPLIT SYNC (1-3)
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# NIVO 01 / 15 — Jinja2 Surround Super-Moci (`ysiwj`, `ysiwJ`, `ysiw%`)
+# Precice: ysiwj ("{{ var }}")  |  ysiwJ ({{ var }})  |  ysiw% ({% ... %})
+# HINT: Tvoj `surround.lua` ima custom Jinja2: `ysiwj` = `"{{ rec }}"`, `ysiwJ` = `{{ rec }}`, `ysiw%` = `{% rec %}`!
+# ZADATAK:
+#   1. Na `domain: app_domain` stani na `app_domain` -> `ysiwj` -> `"{{ app_domain }}"`.
+#   2. Na `workers_tpl: "worker_processes"` stani na `worker_processes` -> `ysiwJ` -> `"{{ worker_processes }}"`.
+#   3. Na `guard_tpl: "if_tls"` zameni `if_tls` tako da pise `"{% if enable_tls %}"` (probaj `ysiw%` pa dopisi `if enable_tls`!).
+# ----------------------------------------------------------------------------
+# IGRAJ OVDE:
+- name: Nivo 01 — Jinja2 surround
+  hosts: prod_web
+  vars:
+    domain: app_domain
+    workers_tpl: "worker_processes"
+    guard_tpl: "if_tls"
+# OCEKIVANI REZULTAT:
+#   domain: "{{ app_domain }}"
+#   workers_tpl: "{{ worker_processes }}"
+#   guard_tpl: "{% if enable_tls %}"
+
+# ----------------------------------------------------------------------------
+# NIVO 02 / 15 — Jinja2 Filteri & Skidanje Okruzenja (`dsj`, `ci'`, `ysiwj`)
+# Precice: dsj (skini "{{ }}")  |  ci'  |  ysiwj
+# HINT: `dsj` = Delete Surround `j` (skida `"{{ ... }}"` u jednom potezu!) | `ci'` = Change Inside `' '`
+# ZADATAK:
+#   1. Skini suvisni Jinja2 omotac sa `static_port: "{{ 443 }}"` pomocu `dsj` -> `443`.
+#   2. U `fallback_port: "{{ app_port | default('80') }}"` promeni `'80'` u `'8080'` sa `ci'`.
+#   3. Obavij `tls_mode` u `"{{ tls_mode }}"` pomocu `ysiwj`.
+# ----------------------------------------------------------------------------
+# IGRAJ OVDE:
+- name: Nivo 02 — Jinja2 cleanup & filters
+  hosts: prod_web
+  vars:
+    static_port: "{{ 443 }}"
+    fallback_port: "{{ app_port | default('80') }}"
+    tls_expr: tls_mode
+# OCEKIVANI REZULTAT: static_port: 443, default('8080'), tls_expr: "{{ tls_mode }}"
+
+# ----------------------------------------------------------------------------
+# NIVO 03 / 15 — Multi-File Split & Vars Sync (`<C-w>v`, `<Space>pf`, `yi"`)
+# Precice: <C-w>v (vertical split)  |  <leader>pf -> prod.yaml  |  <C-w>h/l  |  yi" + vi"<leader>p
+# HINT: Otvori `vars/prod.yaml` u splitu (`<C-w>v` pa `<Space>pf` -> `prod.yaml`), kopiraj prave vrednosti i vrati se (`<C-w>h` / `:q`)!
+# ZADATAK:
+#   1. Otvori `learning/ansible_pro/vars/prod.yaml` (preko `<leader>pf` ili `-`).
+#   2. Procitaj / kopiraj prave vrednosti `prod_tls_cert` i `prod_upstream_port` iz `vars/prod.yaml`.
+#   3. Upisi ih ovde umesto `"TODO_CERT"` i `"TODO_PORT"`.
+# ----------------------------------------------------------------------------
+# IGRAJ OVDE:
+- name: Nivo 03 — Sync from vars/prod.yaml
+  hosts: prod_web
+  vars:
+    tls_cert_path: "TODO_CERT"
+    upstream_port: "TODO_PORT"
+# OCEKIVANI REZULTAT: otvorena `vars/prod.yaml` + upisane prave vrednosti iz tog fajla!
+
+# ============================================================================
+#  TIER 2: VISUAL BLOCK, MAKROI I NAMED REGISTERS (4-6)
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# NIVO 04 / 15 — Visual Block Kolonsko Editovanje (`<C-v>` + `I` / `A`)
+# Precice: <C-v> (Visual Block)  |  4j  |  I (Insert na pocetku SVIH linija!)  |  <Esc>
+# HINT: `<C-v>` = Visual Block (kolona!) -> `4j` -> `Iprod-` -> `<Esc>` dodaje `prod-` na SVIH 5 linija odjednom!
+# ZADATAK:
+#   1. Na 5 hostova ispod, stani na slovo `w` u `"web-01"`, pritisni `<C-v>4j`, pa `Iprod-` + `<Esc>` -> `"prod-web-01"` .. `"prod-web-05"`.
+#   2. Stani na `#` u `# - "node-a"`, pritisni `<C-v>2jlx` (ili `V2jgc`) da skines `# ` sa sve 3 linije odjednom!
+# ----------------------------------------------------------------------------
+# IGRAJ OVDE:
+- name: Nivo 04 — Visual Block batch edit
+  hosts: prod_web
+  vars:
+    web_nodes:
+      - "web-01"
+      - "web-02"
+      - "web-03"
+      - "web-04"
+      - "web-05"
+    extra_nodes:
+      # - "node-a"
+      # - "node-b"
+      # - "node-c"
+# OCEKIVANI REZULTAT: "prod-web-01".."prod-web-05" i otkomentarisani node-a..node-c.
+
+# ----------------------------------------------------------------------------
+# NIVO 05 / 15 — Vim Makro Fabrika (`qa ... q`, `4@a`)
+# Precice: qa (snimi makro 'a')  |  q (stop)  |  @a (pusti)  |  3@a (pusti 3x!)
+# HINT: Stani na prvu liniju (`APP_ENV=prod`), snimi makro: `qa` `f=` `r:` `a ` `<Esc>` `j0` `q`, pa pusti `4@a` na ostale 4!
+# ZADATAK: Pretvori svih 5 sirovih `KEY=val` linija u validan YAML `KEY: val` jednim makroom!
+#          (Svaki `=` postaje `: ` — tj. `APP_ENV: prod`, `DB_HOST: pg.internal`, ...)
+# ----------------------------------------------------------------------------
+# IGRAJ OVDE:
+- name: Nivo 05 — Macro conversion
+  hosts: prod_web
+  vars:
+    raw_env:
+      - "APP_ENV=prod"
+      - "DB_HOST=pg.internal"
+      - "REDIS_HOST=redis.internal"
+      - "LOG_LEVEL=warn"
+      - "WORKERS=4"
+# OCEKIVANI REZULTAT:
+#   - "APP_ENV: prod"  ...  - "WORKERS: 4" (svih 5 sa `: ` umesto `=`!)
+
+# ----------------------------------------------------------------------------
+# NIVO 06 / 15 — Named Registers (`"ay`, `"by`, `"ap`, `"bp`)
+# Precice: "ayi" (kopiraj u reg a)  |  "byi" (kopiraj u reg b)  |  vi""ap  |  vi""bp
+# HINT: `"` + slovo bira registar! `"ayi"` cuva u registar `a`, `"byi"` u `b` — mozes nositi 2 vrednosti istovremeno!
+# ZADATAK:
+#   1. Kopiraj `"8443"` u registar `a` (`"ayi"`), a `"9090"` u registar `b` (`"byi"`).
+#   2. Bez ponovnog kopiranja, ubaci `a` (`"8443"`) u `api_port` i `web_port`, a `b` (`"9090"`) u `prom_port` i `health_port`!
+# ----------------------------------------------------------------------------
+# IGRAJ OVDE:
+- name: Nivo 06 — Dual Named Registers
+  hosts: prod_web
+  vars:
+    src_app_port: "8443"
+    src_metrics_port: "9090"
+    api_port: "TODO_A"
+    prom_port: "TODO_B"
+    web_port: "TODO_A"
+    health_port: "TODO_B"
+# OCEKIVANI REZULTAT: api_port/web_port = "8443", prom_port/health_port = "9090".
+
+# ============================================================================
+#  TIER 3: LIVE YAML VALIDACIJA, FORMAT BLOKA & UNDOTREE (7-9)
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# NIVO 07 / 15 — Live `yamllint` & Trouble Debug (`<leader>qb`, `]d`, `<leader>vd`, `V`+`>/<`)
+# Precice: <leader>qb (Trouble lista gresaka)  |  ]d / [d  |  <leader>vd  |  V + >/< (>gv!)
+# HINT: `<leader>qb` otvara listu SVIH YAML gresaka uzivo (`yamllint`) | `V` + `>`/`<` drzi selekciju dok poravnavas!
+# ZADATAK:
+#   1. Otvori Trouble dijagnostike (`<leader>qb`), skoci na gresku sa `]d` i pogledaj opis (`<leader>vd`).
+#   2. Poravnaj `state: started` i `enabled: true` tacno ispod `name: nginx` (8 razmaka!) pomocu `V` + `>`/`<`.
+#   3. Zatvori Trouble ponovo sa `<leader>qb`.
+# ----------------------------------------------------------------------------
+# IGRAJ OVDE:
+- name: Nivo 07 — Live Trouble & indent debug
+  hosts: prod_web
+  tasks:
+    - name: Ensure nginx enabled
+      ansible.builtin.systemd:
+        name: nginx
+      state: started
+      enabled: true
+# OCEKIVANI REZULTAT: `<leader>qb` + `]d` + `<leader>vd` probani, `state` i `enabled` na 8 razmaka!
+
+# ----------------------------------------------------------------------------
+# NIVO 08 / 15 — Hirurski Format Bloka (`V` + `<leader>f`)
+# Precice: V + j/k  |  <leader>f (formatira SAMO selektovani YAML blok!)
+# HINT: Selektuj samo zadati blok sa `V3j` i pritisni `<leader>f` -> `yamlfmt` sredi razmake i unutrasnje uvlacenje SAMO tog bloka!
+# ZADATAK:
+#   1. Selektuj 4 linije taska ispod (`- name:   Deploy...` do `mode:    "0644"`) sa `V3j`.
+#   2. Pritisni `<leader>f` da `yamlfmt` sredi visak razmaka i uvlacenje SAMO na tom bloku!
+# ----------------------------------------------------------------------------
+# IGRAJ OVDE:
+- name: Nivo 08 — Visual YAML block format
+  hosts: prod_web
+  tasks:
+    - name:    Deploy messy task
+      ansible.builtin.template:
+            src:     "nginx.conf.j2"
+            mode:    "0644"
+# OCEKIVANI REZULTAT:
+#     - name: Deploy messy task
+#       ansible.builtin.template:
+#         src: "nginx.conf.j2"
+#         mode: "0644"
+
+# ----------------------------------------------------------------------------
+# NIVO 09 / 15 — Undotree Time Travel (`<leader>u`)
+# Precice: ci"  |  u (undo)  |  <leader>u (Undotree stablo!)
+# HINT: Napravi 2 grane istorije (`pg-old` -> `pg-canary`, pa `u`, pa `pg-broken`), onda sa `<leader>u` vrati `"pg-canary"`!
+# ZADATAK:
+#   1. Promeni `"pg-old"` -> `"pg-canary"`, uradi `u` (vrati na `"pg-old"`), pa promeni `"pg-old"` -> `"pg-broken"`.
+#   2. Pritisni `<leader>u` da otvoris Undotree i vrati granu sa `"pg-canary"`!
+# ----------------------------------------------------------------------------
+# IGRAJ OVDE:
+- name: Nivo 09 — Undotree recovery
+  hosts: db_primary
+  vars:
+    db_host: "pg-old"
+# OCEKIVANI REZULTAT: `<leader>u` otvoren i `db_host: "pg-canary"`.
+
+# ============================================================================
+#  TIER 4: MULTI-FILE ROLE WORKFLOW — OIL, HARPOON & GREP (10-12)
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# NIVO 10 / 15 — Oil Folder Navigacija (`-`, `<Enter>`, `<C-o>`)
+# Precice: - (otvori Oil)  |  <Enter> (udji u folder/fajl)  |  <C-o> (nazad!)
+# HINT: Pritisni `-` za folder `ansible_pro/`, udji u `templates/` pa otvori `nginx.conf.j2`, i vrati se ovde sa `<C-o>`!
+# ZADATAK:
+#   1. Pritisni `-` da otvoris `learning/ansible_pro/` u Oil-u.
+#   2. Udji u `templates/` (`<Enter>`) i otvori `nginx.conf.j2`.
+#   3. Vrati se nazad na `learn_devops_pro.yaml` (`<C-o>` ili preko Oil-a).
+# ----------------------------------------------------------------------------
+
+# ----------------------------------------------------------------------------
+# NIVO 11 / 15 — Harpoon Multi-File Brzina (`<leader>a`, `<C-e>`, `<C-j/k/h>`)
+# Precice: <leader>a (pinuj)  |  <C-e> (lista)  |  <C-j> <C-k> <C-h> (skokovi!)
+# HINT: Pinuj 3 fajla ove role (`learn_devops_pro.yaml`, `prod.yaml`, `nginx.conf.j2`) i leti izmedju njih na 1 klik!
+# ZADATAK:
+#   1. Pinuj `learn_devops_pro.yaml` sa `<leader>a`.
+#   2. Otvori `vars/prod.yaml` (`<leader>pf`) i pinuj sa `<leader>a`.
+#   3. Otvori `templates/nginx.conf.j2` (`<leader>pf`) i pinuj sa `<leader>a`.
+#   4. Pritisni `<C-e>` za listu, pa isprobaj skokove `<C-j>`, `<C-k>`, `<C-h>`!
+# ----------------------------------------------------------------------------
+
+# ----------------------------------------------------------------------------
+# NIVO 12 / 15 — Snacks Grep Lov na Tajnu (`<leader>pws`, `<leader>ps`)
+# Precice: <leader>pws (grep rec pod kursorom)  |  <leader>ps (live grep)
+# HINT: Stani na `PRO_SECRET_TOKEN_NAME` i pritisni `<leader>pws` da vidis gde se pojavljuje u `vars/prod.yaml` i `nginx.conf.j2`!
+# ZADATAK:
+#   1. Stani na `PRO_SECRET_TOKEN_NAME` ispod i pritisni `<leader>pws` (ili `<leader>ps`).
+#   2. Procitaj vrednost tajne iz rezultata pretrage i upisi je u `discovered_token:` ispod!
+# ----------------------------------------------------------------------------
+# IGRAJ OVDE:
+- name: Nivo 12 — Grep secret hunt
+  hosts: prod_web
+  vars:
+    search_key: "PRO_SECRET_TOKEN_NAME"
+    discovered_token: "FIND_ME_WITH_GREP"
+# OCEKIVANI REZULTAT: `<leader>pws`/`<leader>ps` koriscen + upisana prava vrednost iz `vars/prod.yaml`!
+
+# ============================================================================
+#  TIER 5: GIT WORKFLOW (GITSIGNS + LAZYGIT + FUGITIVE) & FINAL BOSS (13-15)
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# NIVO 13 / 15 — Git Hunks Hirurgija (`<leader>ghp`, `]h`, `<leader>ghr`)
+# Precice: <leader>ghp (preview hunk)  |  ]h / [h (skok po izmenama)  |  <leader>ghr (reset hunk!)
+# HINT: Izmeni liniju ispod, pogledaj diff sa `<leader>ghp`, skoci sa `]h`, pa je vrati na cisto sa `<leader>ghr`!
+# ZADATAK:
+#   1. Izmeni `git_canary_flag: "clean"` u `"dirty_test"` (`ci"`).
+#   2. Pritisni `<leader>ghp` da vidis diff tog hunka u floatu i `]h` za skok izmedju hunkova.
+#   3. Pritisni `<leader>ghr` da hirurski vratis SAMO tu liniju nazad na `"clean"`!
+# ----------------------------------------------------------------------------
+# IGRAJ OVDE:
+- name: Nivo 13 — Gitsigns hunk surgery
+  hosts: prod_web
+  vars:
+    git_canary_flag: "clean"
+# OCEKIVANI REZULTAT: probani `<leader>ghp`, `]h`, `<leader>ghr` i linija vracena na `"clean"`.
+
+# ----------------------------------------------------------------------------
+# NIVO 14 / 15 — Lazygit & Fugitive Command Center (`<leader>gl`, `<leader>gs`, `<leader>ghb`)
+# Precice: <leader>gl (Lazygit)  |  <leader>gs (Fugitive :Git)  |  <leader>ghb (Git Blame linije)
+# HINT: `<leader>gl` otvara Lazygit (`q` izlaz) | `<leader>gs` otvara Fugitive (`q` izlaz) | `<leader>ghb` pokazuje ko je menjao liniju!
+# ZADATAK:
+#   1. Otvori Lazygit sa `<leader>gl`, baci pogled na status/diff i izadji sa `q`.
+#   2. Otvori Fugitive sa `<leader>gs` i zatvori sa `q`.
+#   3. Stani na liniju ispod i pritisni `<leader>ghb` (Git Blame float).
+# ----------------------------------------------------------------------------
+- name: Nivo 14 — Git tools check
+  hosts: prod_web
+  vars:
+    blame_target: "proveri me sa <leader>ghb"
+
+# ----------------------------------------------------------------------------
+# NIVO 15 / 15 — FINAL PRO BOSS: Full Ansible Role Incident!
+# Kombinuj SVE: ysiwj, ysiwJ, <C-v> (Visual Block), <leader>dd, gcc, V+<leader>f, vars/prod.yaml!
+# ZADATAK:
+#   1. Obavij `nginx_host` u `"{{ nginx_host }}"` (`ysiwj`) i `nginx_workers` u `"{{ nginx_workers }}"` (`ysiwJ`).
+#   2. Popravi `release_ver: "TODO_VER"` na pravu `prod_release_version` iz `vars/prod.yaml` (Harpoon / Grep!).
+#   3. Obrisi `boss_trash_15: "remove"` u void registar (`<leader>dd`) i zakomentarisi `debug_dump: true` (`gcc`).
+#   4. Pomocu Visual Block-a (`<C-v>`) dodaj prefiks `eu-` na sve 3 zone: `"zone-a"`, `"zone-b"`, `"zone-c"` -> `"eu-zone-a"` .. `"eu-zone-c"`.
+#   5. Selektuj zadatak `Reload web` (4 linije) i formatiraj ga sa `V` + `<leader>f`!
+# ----------------------------------------------------------------------------
+# IGRAJ OVDE:
+- name: Nivo 15 — FINAL PRO BOSS
+  hosts: prod_web
+  vars:
+    vhost_name: nginx_host
+    workers_expr: "nginx_workers"
+    release_ver: "TODO_VER"
+    boss_trash_15: "remove"
+    debug_dump: true
+    zones:
+      - "zone-a"
+      - "zone-b"
+      - "zone-c"
+  tasks:
+    - name:    Reload web
+      ansible.builtin.systemd:
+            name:     "nginx"
+            state:    "reloaded"
+# OCEKIVANI REZULTAT:
+#   "{{ nginx_host }}", "{{ nginx_workers }}", prod_release_version iz prod.yaml,
+#   trash obrisan, # debug_dump, eu-zone-a/b/c, cisto formatiran Reload web task!

@@ -1138,4 +1138,250 @@ function M.ansible(H)
     }
 end
 
+function M.pro(h)
+    local play, oneline, count_plain, code, A = h.play, h.oneline, h.count_plain, h.code, h.action
+    return {
+        {
+            id = 1,
+            title = "Jinja2 Surround (ysiwj/J/%)",
+            goals = {
+                code('domain "{{ app_domain }}"', function(lines)
+                    return oneline(play(lines, 1), '^%s*domain:%s*"{{%s*app_domain%s*}}"%s*$')
+                end, 1, "^%s*domain:"),
+                code('workers "{{ worker_processes }}"', function(lines)
+                    return oneline(play(lines, 1), '^%s*workers_tpl:%s*"{{%s*worker_processes%s*}}"%s*$')
+                end, 2, "^%s*workers_tpl:"),
+                code('guard "{% if enable_tls %}"', function(lines)
+                    return oneline(play(lines, 1), '^%s*guard_tpl:%s*"{%%%s*if%s+enable_tls%s*%%}"%s*$')
+                end, 3, "^%s*guard_tpl:"),
+            },
+        },
+        {
+            id = 2,
+            title = "Jinja2 Filteri & dsj",
+            goals = {
+                code("static_port: 443", function(lines)
+                    return oneline(play(lines, 2), "^%s*static_port:%s*443%s*$")
+                end, 1, "^%s*static_port:"),
+                code("default('8080')", function(lines)
+                    return oneline(play(lines, 2), "default%('8080'%)")
+                end, 2, "^%s*fallback_port:"),
+                code('tls_expr "{{ tls_mode }}"', function(lines)
+                    return oneline(play(lines, 2), '^%s*tls_expr:%s*"{{%s*tls_mode%s*}}"%s*$')
+                end, 3, "^%s*tls_expr:"),
+            },
+        },
+        {
+            id = 3,
+            title = "Split & Vars Sync (prod.yaml)",
+            goals = {
+                A("otvori prod.yaml", "p03:prod", 1),
+                code("prod_tls_cert", function(lines)
+                    return oneline(play(lines, 3), '^%s*tls_cert_path:%s*"/etc/pki/tls/certs/prod%-api%.crt"%s*$')
+                end, 2, "^%s*tls_cert_path:"),
+                code('upstream_port "8443"', function(lines)
+                    return oneline(play(lines, 3), '^%s*upstream_port:%s*"8443"%s*$')
+                end, 3, "^%s*upstream_port:"),
+            },
+        },
+        {
+            id = 4,
+            title = "Visual Block (<C-v> + I)",
+            goals = {
+                code("5x prod-web-01..05", function(lines)
+                    local text = play(lines, 4)
+                    for i = 1, 5 do
+                        if not oneline(text, '^%s*%-%s*"prod%-web%-0' .. i .. '"%s*$') then
+                            return false
+                        end
+                    end
+                    return true
+                end, 1, "^%s*web_nodes:"),
+                code("otkomentarisani node-a..c", function(lines)
+                    local text = play(lines, 4)
+                    return oneline(text, '^%s*%-%s*"node%-a"%s*$')
+                        and oneline(text, '^%s*%-%s*"node%-b"%s*$')
+                        and oneline(text, '^%s*%-%s*"node%-c"%s*$')
+                end, 2, "^%s*extra_nodes:"),
+            },
+        },
+        {
+            id = 5,
+            title = "Vim Makro Fabrika (qa / @a)",
+            goals = {
+                code("svih 5 sa ': '", function(lines)
+                    local text = play(lines, 5)
+                    return oneline(text, '^%s*%-%s*"APP_ENV:%s*prod"%s*$')
+                        and oneline(text, '^%s*%-%s*"DB_HOST:%s*pg%.internal"%s*$')
+                        and oneline(text, '^%s*%-%s*"REDIS_HOST:%s*redis%.internal"%s*$')
+                        and oneline(text, '^%s*%-%s*"LOG_LEVEL:%s*warn"%s*$')
+                        and oneline(text, '^%s*%-%s*"WORKERS:%s*4"%s*$')
+                end, 1, "^%s*raw_env:"),
+            },
+        },
+        {
+            id = 6,
+            title = 'Named Registers ("a / "b)',
+            goals = {
+                code('api/web = "8443"', function(lines)
+                    local text = play(lines, 6)
+                    return oneline(text, '^%s*api_port:%s*"8443"%s*$')
+                        and oneline(text, '^%s*web_port:%s*"8443"%s*$')
+                end, 2, "^%s*api_port:"),
+                code('prom/health = "9090"', function(lines)
+                    local text = play(lines, 6)
+                    return oneline(text, '^%s*prom_port:%s*"9090"%s*$')
+                        and oneline(text, '^%s*health_port:%s*"9090"%s*$')
+                end, 2, "^%s*prom_port:"),
+            },
+        },
+        {
+            id = 7,
+            title = "Live yamllint & Trouble (<leader>qb)",
+            goals = {
+                A("<leader>qb", "p07:qb", 1),
+                A("]d / [d", "p07:d", 1),
+                A("<leader>vd", "p07:vd", 1),
+                code("state & enabled na 8 sp", function(lines)
+                    local text = play(lines, 7)
+                    return oneline(text, "^        state:%s*started%s*$")
+                        and oneline(text, "^        enabled:%s*true%s*$")
+                end, 2, "state:%s*started"),
+            },
+        },
+        {
+            id = 8,
+            title = "Visual Format Bloka (V+<leader>f)",
+            goals = {
+                code("cisto formatiran task", function(lines)
+                    local text = play(lines, 8)
+                    return oneline(text, "^    %- name: Deploy messy task%s*$")
+                        and oneline(text, "^      ansible%.builtin%.template:%s*$")
+                        and oneline(text, '^        src: "nginx%.conf%.j2"%s*$')
+                        and oneline(text, '^        mode: "0644"%s*$')
+                end, 2, "Deploy messy task"),
+            },
+        },
+        {
+            id = 9,
+            title = "Undotree Time Travel (<leader>u)",
+            goals = {
+                A("<leader>u", "p09:u", 2),
+                code('db_host: "pg-canary"', function(lines)
+                    return oneline(play(lines, 9), '^%s*db_host:%s*"pg%-canary"%s*$')
+                end, 2, "^%s*db_host:"),
+            },
+        },
+        {
+            id = 10,
+            title = "Oil Folder Navigacija (-)",
+            goals = {
+                A("- (Oil)", "p10:oil", 1),
+                A("otvori nginx.conf.j2", "p10:j2", 2),
+                A("vrati se u Pro Dojo", "p10:back", 3),
+            },
+        },
+        {
+            id = 11,
+            title = "Harpoon Multi-File (<leader>a)",
+            goals = {
+                {
+                    label = "pinuj pro.yaml",
+                    step = 1,
+                    test = function(_, ctx)
+                        return (ctx.harpoon_files or {})["learn_devops_pro.yaml"] == true
+                    end,
+                },
+                {
+                    label = "pinuj prod.yaml",
+                    step = 2,
+                    test = function(_, ctx)
+                        return (ctx.harpoon_files or {})["prod.yaml"] == true
+                    end,
+                },
+                {
+                    label = "pinuj nginx.conf.j2",
+                    step = 3,
+                    test = function(_, ctx)
+                        return (ctx.harpoon_files or {})["nginx.conf.j2"] == true
+                    end,
+                },
+                A("<C-e>", "p11:menu", 4),
+                A("<C-j>", "p11:j", 4),
+                A("<C-k>", "p11:k", 4),
+                A("<C-h>", "p11:h", 4),
+            },
+        },
+        {
+            id = 12,
+            title = "Snacks Grep Lov (<leader>pws/ps)",
+            goals = {
+                A("<leader>pws / <leader>ps", "p12:grep", 1),
+                code("otkriven token", function(lines)
+                    return oneline(play(lines, 12), '^%s*discovered_token:%s*"vault%-rhel9%-ops%-42"%s*$')
+                end, 2, "^%s*discovered_token:"),
+            },
+        },
+        {
+            id = 13,
+            title = "Gitsigns Hunk Hirurgija",
+            goals = {
+                A("<leader>ghp", "p13:ghp", 2),
+                A("]h / [h", "p13:h", 2),
+                A("<leader>ghr", "p13:ghr", 3),
+                {
+                    label = 'vraceno na "clean"',
+                    step = 3,
+                    hint = "git_canary_flag:",
+                    test = function(lines, ctx)
+                        return (ctx.actions or {})["p13:ghr"] == true
+                            and oneline(play(lines, 13), '^%s*git_canary_flag:%s*"clean"%s*$')
+                    end,
+                },
+            },
+        },
+        {
+            id = 14,
+            title = "Lazygit & Fugitive (<leader>gl/gs)",
+            goals = {
+                A("<leader>gl (Lazygit)", "p14:gl", 1),
+                A("<leader>gs (Fugitive)", "p14:gs", 2),
+                A("<leader>ghb (Blame)", "p14:ghb", 3),
+            },
+        },
+        {
+            id = 15,
+            title = "FINAL PRO BOSS: Role Incident",
+            goals = {
+                code("Jinja2 vhost & workers", function(lines)
+                    local text = play(lines, 15)
+                    return oneline(text, '^%s*vhost_name:%s*"{{%s*nginx_host%s*}}"%s*$')
+                        and oneline(text, '^%s*workers_expr:%s*"{{%s*nginx_workers%s*}}"%s*$')
+                end, 1, "^%s*vhost_name:"),
+                code('release_ver "v4.8.2"', function(lines)
+                    return oneline(play(lines, 15), '^%s*release_ver:%s*"v4%.8%.2"%s*$')
+                end, 2, "^%s*release_ver:"),
+                code("trash off + # debug_dump", function(lines)
+                    local text = play(lines, 15)
+                    return not text:find("boss_trash_15", 1, true)
+                        and oneline(text, "^%s*#+%s*debug_dump:%s*true")
+                end, 3, "debug_dump:"),
+                code("eu-zone-a/b/c", function(lines)
+                    local text = play(lines, 15)
+                    return oneline(text, '^%s*%-%s*"eu%-zone%-a"%s*$')
+                        and oneline(text, '^%s*%-%s*"eu%-zone%-b"%s*$')
+                        and oneline(text, '^%s*%-%s*"eu%-zone%-c"%s*$')
+                end, 4, "^%s*zones:"),
+                code("format Reload web", function(lines)
+                    local text = play(lines, 15)
+                    return oneline(text, "^    %- name: Reload web%s*$")
+                        and oneline(text, "^      ansible%.builtin%.systemd:%s*$")
+                        and oneline(text, '^        name: "nginx"%s*$')
+                        and oneline(text, '^        state: "reloaded"%s*$')
+                end, 5, "Reload web"),
+            },
+        },
+    }
+end
+
 return M

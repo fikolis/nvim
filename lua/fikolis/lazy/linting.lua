@@ -3,13 +3,25 @@ return {
     event = { "BufReadPost", "BufNewFile", "BufWritePost" },
     config = function()
         local lint = require("lint")
+        local yamllint_cfg = "{extends: relaxed, rules: {"
+            .. "line-length: disable, "
+            .. "comments: disable, "
+            .. "comments-indentation: disable, "
+            .. "trailing-spaces: disable, "
+            .. "new-line-at-end-of-file: disable, "
+            .. "document-start: disable, "
+            .. "indentation: {spaces: 2, indent-sequences: consistent, level: error}"
+            .. "}}"
+        lint.linters.yamllint.args = { "-f", "parsable", "-d", yamllint_cfg, "-" }
+
         lint.linters_by_ft = {
             bash = { "shellcheck" },
             dockerfile = { "hadolint" },
             sh = { "shellcheck" },
             terraform = { "tflint" },
             yaml = { "yamllint" },
-            ["yaml.ansible"] = {}, -- ansiblels already runs ansible-lint (which includes yamllint)
+            ["yaml.ansible"] = { "yamllint" }, -- live stdin indentation/syntax check (works before :w too)
+            ["yaml.kubernetes"] = { "yamllint" }, -- live stdin indentation/syntax check
             ["yaml.jinja"] = {}, -- do not run yamllint on Jinja templates
         }
 
@@ -30,9 +42,30 @@ return {
             end
         end
 
-        vim.api.nvim_create_autocmd({ "BufEnter", "BufWritePost", "InsertLeave" }, {
+        local lint_timer = nil
+        local function schedule_lint()
+            if lint_timer then
+                lint_timer:stop()
+                lint_timer:close()
+            end
+            lint_timer = vim.uv.new_timer()
+            lint_timer:start(
+                350,
+                0,
+                vim.schedule_wrap(function()
+                    if lint_timer then
+                        lint_timer:stop()
+                        lint_timer:close()
+                        lint_timer = nil
+                    end
+                    try_lint_available()
+                end)
+            )
+        end
+
+        vim.api.nvim_create_autocmd({ "BufEnter", "BufWritePost", "InsertLeave", "TextChanged" }, {
             group = vim.api.nvim_create_augroup("FikolisLint", { clear = true }),
-            callback = try_lint_available,
+            callback = schedule_lint,
         })
     end,
 }

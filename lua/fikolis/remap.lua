@@ -18,6 +18,8 @@ end, { expr = true, silent = true, desc = "Move selection down" })
 vim.keymap.set("v", "K", function()
     return no_reindent_ft[vim.bo.filetype] and ":m '<-2<CR>gv" or ":m '<-2<CR>gv=gv"
 end, { expr = true, silent = true, desc = "Move selection up" })
+vim.keymap.set("x", ">", ">gv", { desc = "Indent selection and keep visual" })
+vim.keymap.set("x", "<", "<gv", { desc = "Outdent selection and keep visual" })
 
 -- tmux sessionizer
 vim.keymap.set("n", "<C-f>", "<cmd>silent !tmux neww tmux-sessionizer<CR>", { desc = "Tmux sessionizer" })
