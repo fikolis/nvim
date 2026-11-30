@@ -590,11 +590,11 @@ M.ansible = {
     [4] = {
         patterns = { "ysiw\"", "cs'\"", "ds)", "ciw" },
         steps = {
-            'Na `src: app_src` stani na `app_src` -> `ciw` -> `"{{ app_src }}"` + `<C-c>` (ili `ysiw}` + `ysiw}` + `ysiw"`!).',
+            'Na `src: app_src` stani na `app_src` -> `ysiw{` (`{ app_src }`) -> `ysa{}` (`{{ app_src }}`) -> `ysa{"` (`"{{ app_src }}"`)! (Ili jednostavno `ciw` -> `"{{ app_src }}"`).',
             "Na `dest: '/etc/nginx/conf.d/app.conf'` -> `cs'\"` (Change Surround `'` u `\"`).",
             'Na `mode: ("0644")` -> `ds)` (Delete Surround `)`) -> `"0644"`.',
         },
-        tip = "Probaj surround zabavu za Jinja2: na `app_src` ukucaj `ysiw{` pa `ysiw{` pa `ysa{\"` — zagrade sa razmakom `{` dodaju razmake same!",
+        tip = "Zasto `ysa{}` a ne opet `ysiw{`? `a{` = Around `{ }` (hvata CEO prethodni sloj), a zatvorena `}` obavija BEZ dodatnih razmaka -> `{{ app_src }}`!",
     },
     [5] = {
         patterns = { 'yi"', 'vi"', "<leader>p", "ciw", "cmp" },
