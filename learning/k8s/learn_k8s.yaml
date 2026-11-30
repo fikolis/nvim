@@ -304,17 +304,17 @@ spec:
 
 ---
 # ============================================================================
-#  TIER 3: K8S & OPENSHIFT PRODUKCIJA — StatefulSet, CronJob, PDB, RBAC (12-16)
+#  TIER 3: VISUAL BLOCK, AUTOCOMPLETE, MAKROI, REGISTRI & TROUBLE (12-16)
 # ============================================================================
 
 # ----------------------------------------------------------------------------
-# NIVO 12 / 25 — StatefulSet: Postgres HA Klaster
-# Precice: 2<leader>+  |  ci"  |  ds)  |  gcc
+# NIVO 12 / 25 — StatefulSet: Visual Block Kolona (`<C-v>` + `I`)
+# Precice: <C-v> (Visual Block)  |  3j  |  Ipg-  |  2<leader>+  |  ds)
+# HINT: Stani na `n` u `"node-0"` -> `<C-v>3j` -> `Ipg-` -> `<Esc>` dodaje `pg-` na SVE 4 linije odjednom!
 # ZADATAK:
-#   1. Povecaj `replicas: 1` u `3` (`2<leader>+`) i `serviceName: "pg-dev"` u `"postgres-headless"`.
-#   2. Promeni image u `"postgres:16.4-alpine"`.
-#   3. Skini zagrade oko `("50Gi")` (`ds)`) i promeni `storageClassName: "hdd"` u `"fast-ssd"`.
-#   4. Zakomentarisi `PG_DEBUG_SQL: "true"` sa `gcc`.
+#   1. Povecaj `replicas: 1` u `3` (`2<leader>+`) i skini zagrade sa `storage: ("50Gi")` (`ds)`).
+#   2. Pomocu Visual Block-a (`<C-v>3j` + `Ipg-` + `<Esc>`) dodaj prefiks `pg-` na sva 4 seed hosta (`"pg-node-0"` .. `"pg-node-3"`).
+#   3. Zakomentarisi `PG_DEBUG_SQL: "true"` sa `gcc`.
 # ----------------------------------------------------------------------------
 # IGRAJ OVDE:
 apiVersion: apps/v1
@@ -322,33 +322,36 @@ kind: StatefulSet
 metadata:
   name: postgres-ha
 spec:
-  serviceName: "pg-dev"
+  serviceName: "postgres-headless"
   replicas: 1
+  seed_hosts:
+    - "node-0"
+    - "node-1"
+    - "node-2"
+    - "node-3"
   template:
     spec:
       containers:
         - name: postgres
-          image: "postgres:14.0"
+          image: "postgres:16.4-alpine"
           env:
-            - name: PG_DEBUG_SQL
-              value: "true"
-              # PG_DEBUG_SQL_MARKER
             - name: PG_DEBUG_SQL_FLAG
               PG_DEBUG_SQL: "true"
   volumeClaimTemplates:
     - metadata:
         name: pgdata
       spec:
-        storageClassName: "hdd"
+        storageClassName: "fast-ssd"
         resources:
           requests:
             storage: ("50Gi")
-# OCEKIVANI REZULTAT: replicas 3, postgres-headless, 16.4-alpine, fast-ssd, "50Gi", # PG_DEBUG_SQL.
+# OCEKIVANI REZULTAT: replicas 3, "pg-node-0".."pg-node-3", "50Gi", # PG_DEBUG_SQL.
 
 ---
 # ----------------------------------------------------------------------------
-# NIVO 13 / 25 — CronJob: Nightly Backup Incident (Probaj K8s autocomplete!)
-# Precice: ci"  |  ciw + <C-y>  |  <leader>dd  |  gcc
+# NIVO 13 / 25 — CronJob: Nightly Backup Incident (Pravi K8s LSP Autocomplete!)
+# Precice: ci"  |  ciw + <C-n>/<C-y>  |  <leader>dd  |  gcc
+# HINT: `ciw` + kucaj pocetak reci + `<C-y>` koristi pravu K8s semu (`Forbid`, `OnFailure`)!
 # ZADATAK:
 #   1. Hitno promeni `schedule: "* * * * *"` u `"0 2 * * *"`.
 #   2. Promeni `concurrencyPolicy: Allow` u `Forbid` (probaj autocomplete!) i `successfulJobsHistoryLimit: 100` u `3`.
@@ -380,70 +383,69 @@ spec:
 
 ---
 # ----------------------------------------------------------------------------
-# NIVO 14 / 25 — PodDisruptionBudget & TopologySpread
-# Precice: <leader>+  |  cs'"  |  ciw  |  V + K
-# ZADATAK:
-#   1. Povecaj `minAvailable: 0` u `2` (`2<leader>+`) i `maxSkew: 5` u `1`.
-#   2. Promeni `topologyKey: 'kubernetes.io/hostname'` u `"topology.kubernetes.io/zone"`.
-#   3. Promeni `whenUnsatisfiable: ScheduleAnyway` u `DoNotSchedule`.
-#   4. Pomeri `app: checkout` na PRVO mesto ispod `matchLabels:` (`V` + `K`).
+# NIVO 14 / 25 — ConfigMap Env Fabrika: Vim Makro (`qa ... q`, `4@a`)
+# Precice: qa (snimi makro 'a')  |  q (stop)  |  4@a (pusti 4x!)
+# HINT: Na prvoj liniji (`DEBUG=false`) snimi makro: `qa` `f=` `r:` `a ` `<Esc>` `j0` `q`, pa pusti `4@a` na ostale 4!
+# ZADATAK: Pretvori svih 5 sirovih `KEY=val` stavki u `KEY: val` jednim makroom!
+#          (`DEBUG: false`, `TLS: true`, `WORKERS: 4`, `CACHE: redis`, `REGION: eu`)
 # ----------------------------------------------------------------------------
 # IGRAJ OVDE:
-apiVersion: policy/v1
-kind: PodDisruptionBudget
+apiVersion: v1
+kind: ConfigMap
 metadata:
-  name: checkout-pdb
-spec:
-  minAvailable: 0
-  maxSkew: 5
-  topologyKey: 'kubernetes.io/hostname'
-  whenUnsatisfiable: ScheduleAnyway
-  selector:
-    matchLabels:
-      tier: frontend
-      app: checkout
-# OCEKIVANI REZULTAT: minAvailable 2, maxSkew 1, zone, DoNotSchedule, app prvi.
+  name: app-env-macro
+data:
+  entries:
+    - "DEBUG=false"
+    - "TLS=true"
+    - "WORKERS=4"
+    - "CACHE=redis"
+    - "REGION=eu"
+# OCEKIVANI REZULTAT: svih 5 stavki sa `: ` umesto `=`!
 
 ---
 # ----------------------------------------------------------------------------
-# NIVO 15 / 25 — RBAC Least-Privilege Audit
-# Precice: gcc  |  <leader>dd  |  cs'"  |  ciw
+# NIVO 15 / 25 — RBAC Audit & Named Registers (`"ay`, `"by`, `"ap`, `"bp`)
+# Precice: "ayi"  |  "byi"  |  vi""ap / vi""bp  |  gcc  |  <leader>dd
+# HINT: `"ayi"` kopira u registar `a`, `"byi"` u registar `b` — nosis 2 vrednosti istovremeno!
 # ZADATAK:
-#   1. Zakomentarisi `- "secrets"` i `- "delete"` (`gcc`).
-#   2. Obrisi `wildcard_hack_15: "*"` (`<leader>dd`).
-#   3. Promeni `'pods'` -> `"pods"` i `'configmaps'` -> `"configmaps"` (`cs'"`).
-#   4. Promeni `roleRef.name: cluster-admin` u `readonly-ops`.
+#   1. Kopiraj `"readonly-ops"` u registar `a` (`"ayi"`), a `"prod-audit"` u registar `b` (`"byi"`).
+#   2. Ubaci `"a` u `role_name` i `binding_role`, a `"b` u `audit_ns` i `owner_ns` (`vi""ap` / `vi""bp`).
+#   3. Zakomentarisi `- "secrets"` i `- "delete"` (`gcc`), i obrisi `wildcard_hack_15: "*"` (`<leader>dd`).
 # ----------------------------------------------------------------------------
 # IGRAJ OVDE:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: ops-viewer
+  src_role: "readonly-ops"
+  src_ns: "prod-audit"
+  role_name: "TODO_A"
+  audit_ns: "TODO_B"
+  binding_role: "TODO_A"
+  owner_ns: "TODO_B"
 rules:
   - apiGroups: [""]
     wildcard_hack_15: "*"
     resources:
-      - 'pods'
-      - 'configmaps'
+      - "pods"
+      - "configmaps"
       - "secrets"
     verbs:
       - "get"
       - "list"
       - "delete"
-roleRef:
-  kind: ClusterRole
-  name: cluster-admin
-# OCEKIVANI REZULTAT: # secrets, # delete, wildcard obrisana, "pods", "configmaps", readonly-ops.
+# OCEKIVANI REZULTAT: role_name/binding_role = "readonly-ops", audit_ns/owner_ns = "prod-audit", # secrets/delete, wildcard obrisana.
 
 ---
 # ----------------------------------------------------------------------------
-# NIVO 16 / 25 — OpenShift Route & TLS Edge Termination
-# Precice: ci"  |  ciw  |  ds)  |  <leader>+  |  gcc
+# NIVO 16 / 25 — OpenShift Route: Live `yamllint` & Trouble Debug (`<leader>qb`, `]d`, `V`+`>/<`)
+# Precice: <leader>qb (Trouble lista)  |  ]d / [d  |  <leader>vd  |  V + >/< (>gv!)  |  ds)
+# HINT: `<leader>qb` pokazuje live YAML greske u baferu | `V` + `>`/`<` drzi selekciju aktivnom dok poravnavas `tls:`!
 # ZADATAK:
-#   1. Promeni `host: "portal.apps.dev.local"` u `"portal.apps.ocp-prod.internal"`.
-#   2. Promeni `termination: passthrough` u `edge` i `insecureEdgeTerminationPolicy: Allow` u `Redirect`.
-#   3. Skini zagrade oko `targetPort: (8443)` (`ds)`) i stavi `weight: 100`.
-#   4. Zakomentarisi `haproxy_debug: "on"` sa `gcc`.
+#   1. Otvori Trouble (`<leader>qb`), skoci na gresku sa `]d` i pogledaj opis (`<leader>vd`).
+#   2. Poravnaj `termination: edge` i `insecureEdgeTerminationPolicy: Redirect` na tacno 4 razmaka ispod `tls:` (`V` + `>`/`<`).
+#   3. Skini zagrade oko `targetPort: (8443)` (`ds)`) i zakomentarisi `haproxy_debug: "on"` (`gcc`).
 # ----------------------------------------------------------------------------
 # IGRAJ OVDE:
 apiVersion: route.openshift.io/v1
@@ -453,31 +455,31 @@ metadata:
   annotations:
     haproxy_debug: "on"
 spec:
-  host: "portal.apps.dev.local"
+  host: "portal.apps.ocp-prod.internal"
   to:
     kind: Service
     name: portal-svc
-    weight: 50
+    weight: 100
   port:
     targetPort: (8443)
   tls:
-    termination: passthrough
-    insecureEdgeTerminationPolicy: Allow
-# OCEKIVANI REZULTAT: ocp-prod host, weight 100, targetPort 8443, edge, Redirect, # haproxy_debug.
+  termination: edge
+  insecureEdgeTerminationPolicy: Redirect
+# OCEKIVANI REZULTAT: `<leader>qb` + `]d` + `<leader>vd`, termination/insecureEdge na 4 razmaka, targetPort 8443, # haproxy_debug.
 
 ---
 # ============================================================================
-#  TIER 4: GITOPS, SECRETS, ALERTS, DAEMONSET & INCIDENTI (17-23)
+#  TIER 4: FORMAT BLOKA, UNDOTREE, MULTI-FILE (SPLIT/OIL/HARPOON/GREP) & GITOPS (17-23)
 # ============================================================================
 
 # ----------------------------------------------------------------------------
-# NIVO 17 / 25 — ArgoCD Application: Auto-Sync & Self-Heal
-# Precice: <leader>s  |  ci"  |  ciw  |  gcc
+# NIVO 17 / 25 — ArgoCD Application: Visual Format Bloka (`V` + `<leader>f`) & `<leader>s`
+# Precice: <leader>s  |  V + <leader>f (formatiraj SAMO selektovani blok!)  |  gcc
+# HINT: Selektuj ruzno uvucen `syncPolicy:` blok sa `V4j` i pritisni `<leader>f` -> `yamlfmt` sredi SAMO taj blok!
 # ZADATAK:
 #   1. Zameni sve pojave `dev_cluster_17` u `ocp_prod` sa `<leader>s`.
-#   2. Promeni `targetRevision: "HEAD"` u `"v3.2.0"`.
-#   3. Upali `prune: true` i `selfHeal: true`.
-#   4. Otkomentarisi `- CreateNamespace=true` i zakomentarisi `skipDryRun: true` (`gcc`).
+#   2. Selektuj `syncPolicy:` blok (5 linija: od `syncPolicy:` do `selfHeal:   true`) sa `V4j` i formatiraj ga sa `<leader>f`!
+#   3. Zakomentarisi `skipDryRun: true` (`gcc`).
 # ----------------------------------------------------------------------------
 # IGRAJ OVDE:
 apiVersion: argoproj.io/v1alpha1
@@ -488,55 +490,51 @@ spec:
   project: dev_cluster_17
   source:
     repoURL: "https://git.internal/gitops/dev_cluster_17.git"
-    targetRevision: "HEAD"
+    targetRevision: "v3.2.0"
+  skipDryRun: true
   syncPolicy:
-    automated:
-      prune: false
-      selfHeal: false
-    skipDryRun: true
-    syncOptions:
-      # - CreateNamespace=true
-# OCEKIVANI REZULTAT: ocp_prod svuda, v3.2.0, prune/selfHeal true, CreateNamespace, # skipDryRun.
+      automated:
+            prune:     true
+            selfHeal:    true
+      retry:
+            limit:   3
+# OCEKIVANI REZULTAT: ocp_prod 3x, # skipDryRun, syncPolicy cisto formatiran (4/6 razmaka).
 
 ---
 # ----------------------------------------------------------------------------
-# NIVO 18 / 25 — ExternalSecrets & Vault Integracija
-# Precice: <leader>s  |  ds)  |  ciw  |  <leader>dd  |  gcc
+# NIVO 18 / 25 — ExternalSecrets: Undotree Time Travel (`<leader>u`)
+# Precice: ci"  |  u (undo)  |  <leader>u (Undotree stablo!)  |  ds)  |  <leader>dd
+# HINT: Napravi 2 undo grane (`vault-old` -> `vault-prod` -> `u` -> `vault-broken`), pa sa `<leader>u` spasi `"vault-prod"`!
 # ZADATAK:
-#   1. Zameni sve pojave `vault_staging_18` u `vault_prod` sa `<leader>s`.
-#   2. Skini zagrade oko `refreshInterval: ("15m")` (`ds)`).
-#   3. Promeni `creationPolicy: Orphan` u `Owner`.
-#   4. Obrisi `plaintext_leak_18: "hunter2"` (`<leader>dd`) i zakomentarisi `allowInsecureTLS: true` (`gcc`).
+#   1. Na `name: "vault-old"` promeni u `"vault-prod"`, uradi `u` (undo), pa promeni u `"vault-broken"`.
+#   2. Otvori Undotree (`<leader>u`) i vrati se na granu sa `"vault-prod"`!
+#   3. Skini zagrade oko `refreshInterval: ("15m")` (`ds)`) i obrisi `plaintext_leak_18: "hunter2"` (`<leader>dd`).
 # ----------------------------------------------------------------------------
 # IGRAJ OVDE:
 apiVersion: external-secrets.io/v1beta1
 kind: ExternalSecret
 metadata:
-  name: db-creds-vault_staging_18
+  name: db-creds
 spec:
   refreshInterval: ("15m")
   secretStoreRef:
-    name: vault_staging_18
+    name: "vault-old"
     kind: ClusterSecretStore
-  allowInsecureTLS: true
   plaintext_leak_18: "hunter2"
   target:
     name: db-credentials
-    creationPolicy: Orphan
-  dataFrom:
-    - extract:
-        key: "secret/data/vault_staging_18/db"
-# OCEKIVANI REZULTAT: vault_prod svuda, "15m", Owner, leak obrisan, # allowInsecureTLS.
+    creationPolicy: Owner
+# OCEKIVANI REZULTAT: `<leader>u` otvoren, name "vault-prod", "15m", leak obrisan.
 
 ---
 # ----------------------------------------------------------------------------
-# NIVO 19 / 25 — Prometheus AlertRule: 3 AM PagerDuty Spas
-# Precice: V + K  |  ci"  |  gcc
+# NIVO 19 / 25 — Prometheus AlertRule: Multi-File Split (`<C-w>v`, `<leader>pf` -> `prod_defaults.yaml`)
+# Precice: <C-w>v (split)  |  <leader>pf -> prod_defaults.yaml  |  <C-w>h/l  |  V + K
+# HINT: Otvori `learning/k8s/values/prod_defaults.yaml` u splitu, procitaj `alert_team` i `oom_runbook_url` i ubaci ovde!
 # ZADATAK:
-#   1. Pomeri `alert: HighPodRestarts` na PRVO mesto ispod `rules:` (`V` + `K`).
-#   2. Promeni `for: "1s"` u `"5m"`.
-#   3. Promeni `severity: "info"` u `"critical"` i `team: "unknown"` u `"sre-platform"`.
-#   4. Promeni `runbook: "TODO"` u `"https://wiki.internal/oom"` i zakomentarisi `mute_all_alerts: true` (`gcc`).
+#   1. Otvori `learning/k8s/values/prod_defaults.yaml` (`<C-w>v` pa `<leader>pf` -> `prod_defaults.yaml`).
+#   2. Kopiraj prave vrednosti za `team:` i `runbook:` iz `prod_defaults.yaml` ovde!
+#   3. Pomeri `alert: HighPodRestarts` na PRVO mesto ispod `rules:` (`V` + `K`) i zakomentarisi `mute_all_alerts: true` (`gcc`).
 # ----------------------------------------------------------------------------
 # IGRAJ OVDE:
 apiVersion: monitoring.coreos.com/v1
@@ -545,25 +543,25 @@ metadata:
   name: pod-alerts
 spec:
   rules:
-    for: "1s"
+    for: "5m"
     alert: HighPodRestarts
     mute_all_alerts: true
     labels:
-      severity: "info"
-      team: "unknown"
+      severity: "critical"
+      team: "TODO_TEAM"
     annotations:
-      runbook: "TODO"
-# OCEKIVANI REZULTAT: alert prvi, "5m", # mute_all_alerts, critical, sre-platform, runbook URL.
+      runbook: "TODO_RUNBOOK"
+# OCEKIVANI REZULTAT: otvoren `prod_defaults.yaml`, alert prvi, # mute_all_alerts, team i runbook iz `prod_defaults.yaml`.
 
 ---
 # ----------------------------------------------------------------------------
-# NIVO 20 / 25 — DaemonSet: Node Log Collector
-# Precice: ci"  |  cs'"  |  ciw  |  gcc
+# NIVO 20 / 25 — DaemonSet: Snacks Grep Lov (`<leader>pws` / `<leader>ps`)
+# Precice: <leader>pws (grep rec pod kursorom)  |  <leader>ps  |  cs'"  |  gcc
+# HINT: Stani na `K8S_FLUENT_IMAGE_KEY` i pritisni `<leader>pws` da nadjes tacan image tag u `values/prod_defaults.yaml`!
 # ZADATAK:
-#   1. Promeni image u `"fluent/fluent-bit:3.1"`.
-#   2. Promeni `path: '/tmp/logs'` u `"/var/log/containers"` i `readOnly: false` u `true`.
-#   3. Promeni `operator: 'Equal'` u `"Exists"` i `effect: 'PreferNoSchedule'` u `"NoSchedule"`.
-#   4. Zakomentarisi `drop_all_logs: true` sa `gcc`.
+#   1. Stani na `K8S_FLUENT_IMAGE_KEY` i pritisni `<leader>pws` (ili `<leader>ps`) da nadjes pravi Fluent-Bit image!
+#   2. Upisi pronadjeni image u `image: "TODO_IMAGE"`.
+#   3. Promeni `operator: 'Exists'` -> `"Exists"` (`cs'"`) i zakomentarisi `drop_all_logs: true` (`gcc`).
 # ----------------------------------------------------------------------------
 # IGRAJ OVDE:
 apiVersion: apps/v1
@@ -574,30 +572,24 @@ spec:
   template:
     spec:
       tolerations:
-        - operator: 'Equal'
-          effect: 'PreferNoSchedule'
+        - operator: 'Exists'
+          effect: "NoSchedule"
       containers:
         - name: fluent-bit
-          image: "fluent/fluent-bit:1.9"
+          image_ref_hint: "K8S_FLUENT_IMAGE_KEY"
+          image: "TODO_IMAGE"
           drop_all_logs: true
-          volumeMounts:
-            - name: varlog
-              readOnly: false
-      volumes:
-        - name: varlog
-          hostPath:
-            path: '/tmp/logs'
-# OCEKIVANI REZULTAT: fluent-bit:3.1, /var/log/containers, readOnly true, Exists, NoSchedule, # drop_all_logs.
+# OCEKIVANI REZULTAT: `<leader>pws`/`<leader>ps` koriscen, image "fluent/fluent-bit:3.1", "Exists", # drop_all_logs.
 
 ---
 # ----------------------------------------------------------------------------
-# NIVO 21 / 25 — INCIDENT: CrashLoopBackOff (OOMKilled + Los Probe!)
-# Precice: ci"  |  <leader>+  |  <leader>dd  |  gcc
+# NIVO 21 / 25 — INCIDENT CrashLoopBackOff: Oil & Harpoon (`-`, `<leader>a`, `<C-e>`, `<C-j/k>`)
+# Precice: - (Oil)  |  <leader>a (Harpoon pin)  |  <C-e>  |  <C-j> / <C-k>  |  <leader>+
+# HINT: Otvori `values/prod_defaults.yaml` preko Oil-a (`-`), pinuj oba fajla sa `<leader>a`, leti sa `<C-j>`/`<C-k>`!
 # ZADATAK:
-#   1. Podigni resurse: `memory: "32Mi"` -> `"1Gi"` i `cpu: "50m"` -> `"500m"`.
-#   2. Sredi livenessProbe: `initialDelaySeconds: 1` -> `30`, `periodSeconds: 1` -> `10`, `failureThreshold: 1` -> `5`.
-#   3. Obrisi `memory_leak_sim_21: "yes"` (`<leader>dd`).
-#   4. Zakomentarisi `CRASH_ON_START: "1"` (`gcc`).
+#   1. Pinuj `learn_k8s.yaml` sa `<leader>a`, pritisni `-` (Oil) -> `values/` -> otvori `prod_defaults.yaml` i pinuj ga sa `<leader>a`.
+#   2. Proveri Harpoon listu (`<C-e>`) i skoci nazad na `learn_k8s.yaml` sa `<C-j>` / `<C-k>`.
+#   3. Podigni resurse na vrednosti iz `prod_defaults.yaml` (`memory: "1Gi"`, `cpu: "500m"`) i probe tajmere (`30`/`10`/`5`)!
 # ----------------------------------------------------------------------------
 # IGRAJ OVDE:
 apiVersion: apps/v1
@@ -610,10 +602,6 @@ spec:
       containers:
         - name: orders
           image: "quay.io/org/orders:v2"
-          memory_leak_sim_21: "yes"
-          env:
-            - name: CRASH_ON_START
-              CRASH_ON_START: "1"
           resources:
             limits:
               memory: "32Mi"
@@ -622,12 +610,13 @@ spec:
             initialDelaySeconds: 1
             periodSeconds: 1
             failureThreshold: 1
-# OCEKIVANI REZULTAT: 1Gi, 500m, 30/10/5, memory_leak obrisana, # CRASH_ON_START.
+# OCEKIVANI REZULTAT: Oil + Harpoon (`learn_k8s.yaml` & `prod_defaults.yaml`), 1Gi, 500m, 30/10/5.
 
 ---
 # ----------------------------------------------------------------------------
-# NIVO 22 / 25 — INCIDENT: CoreDNS Split-Brain & Loop (Probaj dnsPolicy autocomplete!)
+# NIVO 22 / 25 — INCIDENT: CoreDNS Split-Brain & Loop (Pravi `dnsPolicy` K8s Autocomplete!)
 # Precice: <leader>s  |  ds)  |  ciw + <C-y>  |  <leader>+  |  gcc  |  V + K
+# HINT: Na `dnsPolicy: Default` uradi `ciw`, kucaj `Clus` i potvrdi `ClusterFirst` iz K8s autocomplete-a (`<C-y>`)!
 # ZADATAK:
 #   1. Zameni sve pojave `broken_dns_22` u `10.96.0.10` sa `<leader>s`.
 #   2. Skini zagrade oko `ndots: (2)` (`ds)`) i promeni `dnsPolicy: Default` u `ClusterFirst`.
@@ -655,13 +644,14 @@ spec:
 
 ---
 # ----------------------------------------------------------------------------
-# NIVO 23 / 25 — INCIDENT: Istekao TLS Sertifikat (cert-manager)
-# Precice: ci"  |  cs'"  |  <leader>dd  |  gcc
+# NIVO 23 / 25 — GitOps K8s Workflow: Gitsigns & Lazygit (`<leader>ghp`, `]h`, `<leader>ghr`, `<leader>gl`)
+# Precice: <leader>ghp (preview hunk)  |  ]h (sledeci hunk)  |  <leader>ghr (reset hunk!)  |  <leader>gl (Lazygit)
+# HINT: Izmeni `cert_canary_flag` -> pregledaj diff sa `<leader>ghp` -> vrati SAMO taj hunk sa `<leader>ghr` -> otvori Lazygit (`<leader>gl`)!
 # ZADATAK:
-#   1. Prebaci `issuerRef.name: 'letsencrypt-staging'` u `"letsencrypt-prod"`.
-#   2. Postavi `duration: "2160h"` i `renewBefore: "360h"`.
-#   3. Promeni `dnsName: "shop.dev.local"` u `"shop.prod.example.com"`.
-#   4. Obrisi `expired_override_23: true` (`<leader>dd`) i zakomentarisi `selfSigned: true` (`gcc`).
+#   1. Izmeni `cert_canary_flag: "valid"` u `"expired_test"` (`ci"`).
+#   2. Pritisni `<leader>ghp` (preview hunk) i `]h` (jump hunk).
+#   3. Vrati SAMO tu izmenu nazad na `"valid"` pomocu `<leader>ghr` (Reset Hunk!).
+#   4. Otvori Lazygit sa `<leader>gl` (pogledaj status/diff, izlaz sa `q`).
 # ----------------------------------------------------------------------------
 # IGRAJ OVDE:
 apiVersion: cert-manager.io/v1
@@ -670,15 +660,10 @@ metadata:
   name: shop-tls
 spec:
   secretName: shop-tls-secret
-  duration: "24h"
-  renewBefore: "1h"
-  expired_override_23: true
-  selfSigned: true
-  dnsName: "shop.dev.local"
-  issuerRef:
-    kind: ClusterIssuer
-    name: 'letsencrypt-staging'
-# OCEKIVANI REZULTAT: letsencrypt-prod, 2160h, 360h, shop.prod.example.com, override obrisan, # selfSigned.
+  cert_canary_flag: "valid"
+  duration: "2160h"
+  renewBefore: "360h"
+# OCEKIVANI REZULTAT: `<leader>ghp`, `]h`, `<leader>ghr` (vraceno na `"valid"`), `<leader>gl`!
 
 ---
 # ============================================================================
@@ -686,14 +671,15 @@ spec:
 # ============================================================================
 
 # ----------------------------------------------------------------------------
-# NIVO 24 / 25 — BOSS 1: Multi-Container Envoy Sidecar Mesh Deployment
-# Kombinuj: <leader>s, <leader>+, ci", ciw, ds), gcc, <leader>dd, V+J/K
+# NIVO 24 / 25 — BOSS 1: Envoy Sidecar Mesh (Visual Block + Visual Format + <leader>s)
+# Kombinuj: <leader>s, <leader>+, <C-v> (Visual Block), ds), gcc, <leader>dd, V+J/K, V+<leader>f
+# HINT: `<C-v>` za `mesh-` prefiks na endpointima | `V3j` + `<leader>f` za formatiranje ruznog `envoy-sidecar` bloka!
 # ZADATAK:
-#   1. Zameni sve pojave `beta_mesh_24` u `prod_mesh` (`<leader>s`).
-#   2. Povecaj `replicas: 1` u `4` (`3<leader>+`) i postavi `runAsNonRoot: true`.
-#   3. Promeni envoy image u `"envoyproxy/envoy:v1.31"` i skini zagrade sa `containerPort: (15001)` (`ds)`).
-#   4. Zakomentarisi `ENVOY_LOG_LEVEL: "trace"` (`gcc`) i obrisi `sidecar_junk_24: "bye"` (`<leader>dd`).
-#   5. Poredjaj `containers_order` redom: `init-config` -> `app` -> `envoy-sidecar` (`V` + `J`/`K`).
+#   1. Zameni sve pojave `beta_mesh_24` u `prod_mesh` (`<leader>s`) i povecaj `replicas: 1` u `4` (`3<leader>+`).
+#   2. Obrisi `sidecar_junk_24: "bye"` (`<leader>dd`) i zakomentarisi `ENVOY_LOG_LEVEL: "trace"` (`gcc`).
+#   3. Pomocu Visual Block-a (`<C-v>`) dodaj prefiks `mesh-` na sve 3 linije: `"svc-a"`, `"svc-b"`, `"svc-c"` -> `"mesh-svc-a"`..`"mesh-svc-c"`.
+#   4. Poredjaj `containers_order`: `init-config` -> `app` -> `envoy-sidecar` (`V` + `J`/`K`).
+#   5. Skini zagrade sa `containerPort: (15001)` (`ds)`) i formatiraj 4 linije `envoy-sidecar` sa `V3j` + `<leader>f`!
 # ----------------------------------------------------------------------------
 # IGRAJ OVDE:
 apiVersion: apps/v1
@@ -704,6 +690,10 @@ metadata:
 spec:
   replicas: 1
   sidecar_junk_24: "bye"
+  mesh_endpoints:
+    - "svc-a"
+    - "svc-b"
+    - "svc-c"
   containers_order:
     - "envoy-sidecar"
     - "init-config"
@@ -713,17 +703,15 @@ spec:
       labels:
         mesh: beta_mesh_24
     spec:
-      securityContext:
-        runAsNonRoot: false
       containers:
-        - name: envoy-sidecar
-          image: "envoyproxy/envoy:v1.20"
+        - name:    envoy-sidecar
+          image:     "envoyproxy/envoy:v1.31"
           ports:
-            - containerPort: (15001)
+                - containerPort: (15001)
           env:
             - name: ENVOY_LOG_LEVEL
               ENVOY_LOG_LEVEL: "trace"
-# OCEKIVANI REZULTAT: prod_mesh, replicas 4, runAsNonRoot true, envoy v1.31, 15001, # ENVOY_LOG_LEVEL, order 1..3.
+# OCEKIVANI REZULTAT: prod_mesh, replicas 4, trash obrisan, mesh-svc-a/b/c, order 1..3, 15001, cist envoy blok, # ENVOY_LOG_LEVEL.
 
 ---
 # ----------------------------------------------------------------------------

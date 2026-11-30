@@ -1581,6 +1581,35 @@ end
 
 local last_handled = {}
 
+local TYPED_K8S = {
+    ["<space>qb"] = "k16:qb",
+    ["]d"] = "k16:d",
+    ["[d"] = "k16:d",
+    ["<space>vd"] = "k16:vd",
+    ["<space>u"] = "k18:u",
+    ["<space>pws"] = "k20:grep",
+    ["<space>pWs"] = "k20:grep",
+    ["<space>ps"] = "k20:grep",
+    ["-"] = "k21:oil",
+    ["<space>a"] = "k21:add",
+    ["<c-e>"] = "k21:menu",
+    ["<c-j>"] = "k21:jump",
+    ["<c-k>"] = "k21:jump",
+    ["<c-h>"] = "k21:jump",
+    ["<space>ghp"] = "k23:ghp",
+    ["]h"] = "k23:h",
+    ["[h"] = "k23:h",
+    ["<space>ghr"] = "k23:ghr",
+    ["<space>gl"] = "k23:gl",
+}
+
+local ANY_BUF_K8S = {
+    ["k21:add"] = true,
+    ["k21:menu"] = true,
+    ["k21:jump"] = true,
+    ["k23:gl"] = true,
+}
+
 local TYPED_PRO = {
     ["<space>qb"] = "p07:qb",
     ["]d"] = "p07:d",
@@ -1623,11 +1652,13 @@ local function handle(token, mode)
         return
     end
 
-    if state.game == "pro" then
+    if state.game == "pro" or state.game == "k8s" then
         if mode ~= "n" then
             return
         end
-        local id = TYPED_PRO[token]
+        local map_tbl = state.game == "pro" and TYPED_PRO or TYPED_K8S
+        local any_tbl = state.game == "pro" and ANY_BUF_PRO or ANY_BUF_K8S
+        local id = map_tbl[token]
         if not id then
             return
         end
@@ -1637,10 +1668,10 @@ local function handle(token, mode)
             return
         end
         last_handled[id] = now
-        if not ANY_BUF_PRO[id] and not dojo_current() then
+        if not any_tbl[id] and not dojo_current() then
             return
         end
-        if id == "p11:add" then
+        if id == "p11:add" or id == "k21:add" then
             local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ":t")
             if name ~= "" and not state.harpoon_files[name] then
                 state.harpoon_files[name] = true
@@ -2328,8 +2359,13 @@ function M.reset_level(target)
 
     local prefix = string.format("%02d:", level_id)
     local pro_prefix = string.format("p%02d:", level_id)
+    local k8s_prefix = string.format("k%02d:", level_id)
     for key in pairs(state.actions) do
-        if key:sub(1, #prefix) == prefix or key:sub(1, #pro_prefix) == pro_prefix then
+        if
+            key:sub(1, #prefix) == prefix
+            or key:sub(1, #pro_prefix) == pro_prefix
+            or key:sub(1, #k8s_prefix) == k8s_prefix
+        then
             state.actions[key] = nil
         end
     end
@@ -2339,7 +2375,7 @@ function M.reset_level(target)
         elseif level_id == 30 then
             state.ai_counts = {}
         end
-    elseif game.id == "pro" and level_id == 11 then
+    elseif (game.id == "pro" and level_id == 11) or (game.id == "k8s" and level_id == 21) then
         state.harpoon_files = {}
     end
     state.solved[tostring(level_id)] = nil
@@ -2366,7 +2402,7 @@ function M.reset_all()
 end
 
 local function check_oil(buf)
-    if not state.session or (state.game ~= "core" and state.game ~= "pro") then
+    if not state.session or (state.game ~= "core" and state.game ~= "pro" and state.game ~= "k8s") then
         return
     end
     if not buf or not vim.api.nvim_buf_is_valid(buf) then
@@ -2380,6 +2416,8 @@ local function check_oil(buf)
     local changed = false
     if state.game == "pro" then
         changed = mark_action("p10:oil")
+    elseif state.game == "k8s" then
+        changed = mark_action("k21:oil")
     else
         changed = mark_action("22:oil")
         local dir = name:gsub("^oil://", "")
@@ -2537,6 +2575,13 @@ function M.setup()
                 if vim.b[ev.buf].learn_dojo == "core" and state.actions["22:oil"] and mark_action("22:back") then
                     touch()
                 end
+            elseif state.game == "k8s" then
+                if name:match("/prod_defaults%.yaml$") or name:match("^prod_defaults%.yaml$") then
+                    if mark_action("k19:vals") then
+                        touch()
+                    end
+                end
+                check_oil(ev.buf)
             elseif state.game == "pro" then
                 if name:match("/prod%.yaml$") or name:match("^prod%.yaml$") then
                     if mark_action("p03:prod") then

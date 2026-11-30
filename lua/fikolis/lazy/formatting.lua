@@ -188,7 +188,16 @@ return {
         formatters_by_ft = {
             bash = { "shfmt" },
             go = { "gofmt" },
-            hcl = { "terraform_fmt" },
+            hcl = function(bufnr)
+                local name = vim.api.nvim_buf_get_name(bufnr):lower()
+                if
+                    vim.fn.executable("packer") == 1
+                    and (name:match("%.pkr%.hcl$") or name:match("%.pkrvars%.hcl$") or name:find("packer", 1, true))
+                then
+                    return { "packer_fmt" }
+                end
+                return { "terraform_fmt" }
+            end,
             json = { "prettier" },
             jsonc = { "prettier" },
             lua = { "stylua" },
@@ -204,6 +213,13 @@ return {
             ["yaml.ansible"] = { "yamlfmt" },
             ["yaml.kubernetes"] = { "yamlfmt" },
             ["yaml.jinja"] = {}, -- do not run yamlfmt on Jinja templates
+        },
+        formatters = {
+            packer_fmt = {
+                command = "packer",
+                args = { "fmt", "-" },
+                stdin = true,
+            },
         },
         default_format_opts = {
             lsp_format = "fallback",

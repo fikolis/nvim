@@ -42,6 +42,7 @@ end
 
 function M.k8s(H)
     local play, oneline, ordered_lines, count_plain, code, yaml_list_slot, yaml_first_child = make_helpers(H)
+    local A = H.action
 
     return {
         {
@@ -229,31 +230,31 @@ function M.k8s(H)
         },
         {
             id = 12,
-            title = "StatefulSet Postgres HA",
+            title = "StatefulSet Visual Block (<C-v>)",
             goals = {
                 code("replicas: 3", function(lines)
                     return oneline(play(lines, 12), "^%s*replicas:%s*3%s*$")
                 end, 1, "^%s*replicas:"),
-                code("postgres-headless", function(lines)
-                    return oneline(play(lines, 12), 'serviceName:%s*"postgres%-headless"%s*$')
-                end, 1, "^%s*serviceName:"),
-                code("postgres:16.4-alpine", function(lines)
-                    return oneline(play(lines, 12), 'image:%s*"?postgres:16%.4%-alpine"?%s*$')
-                end, 2, "^%s*image:"),
                 code('storage "50Gi"', function(lines)
                     return oneline(play(lines, 12), 'storage:%s*"50Gi"%s*$')
-                end, 3, "^%s*storage:"),
-                code("fast-ssd", function(lines)
-                    return oneline(play(lines, 12), 'storageClassName:%s*"fast%-ssd"%s*$')
-                end, 3, "^%s*storageClassName:"),
+                end, 1, "^%s*storage:"),
+                code("4x pg-node-0..3", function(lines)
+                    local text = play(lines, 12)
+                    for i = 0, 3 do
+                        if not oneline(text, '^%s*%-%s*"pg%-node%-' .. i .. '"%s*$') then
+                            return false
+                        end
+                    end
+                    return true
+                end, 2, "^%s*seed_hosts:"),
                 code("PG_DEBUG_SQL off", function(lines)
                     return oneline(play(lines, 12), '^%s*#+%s*PG_DEBUG_SQL:%s*"true"')
-                end, 4, "PG_DEBUG_SQL:"),
+                end, 3, "PG_DEBUG_SQL:"),
             },
         },
         {
             id = 13,
-            title = "CronJob Backup Incident",
+            title = "CronJob K8s Autocomplete",
             goals = {
                 code('schedule "0 2 * * *"', function(lines)
                     return oneline(play(lines, 13), 'schedule:%s*"0 2 %* %* %*"%s*$')
@@ -277,193 +278,164 @@ function M.k8s(H)
         },
         {
             id = 14,
-            title = "PDB & TopologySpread",
+            title = "ConfigMap Makro (qa / 4@a)",
             goals = {
-                code("minAvailable: 2", function(lines)
-                    return oneline(play(lines, 14), "^%s*minAvailable:%s*2%s*$")
-                end, 1, "^%s*minAvailable:"),
-                code("maxSkew: 1", function(lines)
-                    return oneline(play(lines, 14), "^%s*maxSkew:%s*1%s*$")
-                end, 1, "^%s*maxSkew:"),
-                code("topology zone", function(lines)
-                    return oneline(play(lines, 14), 'topologyKey:%s*"topology%.kubernetes%.io/zone"%s*$')
-                end, 2, "^%s*topologyKey:"),
-                code("DoNotSchedule", function(lines)
-                    return oneline(play(lines, 14), "^%s*whenUnsatisfiable:%s*DoNotSchedule%s*$")
-                end, 3, "^%s*whenUnsatisfiable:"),
-                code("app prvi", function(lines)
-                    return yaml_first_child(play(lines, 14), "^%s*matchLabels:%s*$", "app:%s*checkout%s*$")
-                end, 4, "^%s*app:%s*checkout"),
+                code("svih 5 sa ': '", function(lines)
+                    local text = play(lines, 14)
+                    return oneline(text, '^%s*%-%s*"DEBUG:%s*false"%s*$')
+                        and oneline(text, '^%s*%-%s*"TLS:%s*true"%s*$')
+                        and oneline(text, '^%s*%-%s*"WORKERS:%s*4"%s*$')
+                        and oneline(text, '^%s*%-%s*"CACHE:%s*redis"%s*$')
+                        and oneline(text, '^%s*%-%s*"REGION:%s*eu"%s*$')
+                end, 1, "^%s*entries:"),
             },
         },
         {
             id = 15,
-            title = "RBAC Least-Privilege",
+            title = 'RBAC & Named Registers ("a/"b)',
             goals = {
-                code("secrets off", function(lines)
-                    return oneline(play(lines, 15), '^%s*#+%s*%-%s*"secrets"')
-                end, 1, '"secrets"'),
-                code("delete off", function(lines)
-                    return oneline(play(lines, 15), '^%s*#+%s*%-%s*"delete"')
-                end, 1, '"delete"'),
+                code('role = "readonly-ops"', function(lines)
+                    local text = play(lines, 15)
+                    return oneline(text, '^%s*role_name:%s*"readonly%-ops"%s*$')
+                        and oneline(text, '^%s*binding_role:%s*"readonly%-ops"%s*$')
+                end, 2, "^%s*role_name:"),
+                code('ns = "prod-audit"', function(lines)
+                    local text = play(lines, 15)
+                    return oneline(text, '^%s*audit_ns:%s*"prod%-audit"%s*$')
+                        and oneline(text, '^%s*owner_ns:%s*"prod%-audit"%s*$')
+                end, 2, "^%s*audit_ns:"),
+                code("secrets & delete off", function(lines)
+                    local text = play(lines, 15)
+                    return oneline(text, '^%s*#+%s*%-%s*"secrets"')
+                        and oneline(text, '^%s*#+%s*%-%s*"delete"')
+                end, 3, '"secrets"'),
                 code("obrisi wildcard", function(lines)
                     return not play(lines, 15):find("wildcard_hack_15", 1, true)
-                end, 2, "wildcard_hack_15:"),
-                code('"pods"', function(lines)
-                    return oneline(play(lines, 15), '^%s*%-%s*"pods"%s*$')
-                end, 3, "pods"),
-                code('"configmaps"', function(lines)
-                    return oneline(play(lines, 15), '^%s*%-%s*"configmaps"%s*$')
-                end, 3, "configmaps"),
-                code("readonly-ops", function(lines)
-                    return oneline(play(lines, 15), "^%s*name:%s*readonly%-ops%s*$")
-                end, 4, "cluster%-admin"),
+                end, 3, "wildcard_hack_15:"),
             },
         },
         {
             id = 16,
-            title = "OpenShift Route & TLS",
+            title = "Route: Live yamllint & Trouble",
             goals = {
-                code("ocp-prod host", function(lines)
-                    return oneline(play(lines, 16), 'host:%s*"portal%.apps%.ocp%-prod%.internal"%s*$')
-                end, 1, "^%s*host:"),
-                code("edge", function(lines)
-                    return oneline(play(lines, 16), "^%s*termination:%s*edge%s*$")
-                end, 2, "^%s*termination:"),
-                code("Redirect", function(lines)
-                    return oneline(play(lines, 16), "^%s*insecureEdgeTerminationPolicy:%s*Redirect%s*$")
-                end, 2, "^%s*insecureEdgeTerminationPolicy:"),
+                A("<leader>qb", "k16:qb", 1),
+                A("]d / [d", "k16:d", 1),
+                A("<leader>vd", "k16:vd", 1),
+                code("tls kljucevi na 4 sp", function(lines)
+                    local text = play(lines, 16)
+                    return oneline(text, "^    termination:%s*edge%s*$")
+                        and oneline(text, "^    insecureEdgeTerminationPolicy:%s*Redirect%s*$")
+                end, 2, "termination:"),
                 code("targetPort: 8443", function(lines)
                     return oneline(play(lines, 16), "^%s*targetPort:%s*8443%s*$")
                 end, 3, "^%s*targetPort:"),
-                code("weight: 100", function(lines)
-                    return oneline(play(lines, 16), "^%s*weight:%s*100%s*$")
-                end, 3, "^%s*weight:"),
                 code("haproxy_debug off", function(lines)
                     return oneline(play(lines, 16), '^%s*#+%s*haproxy_debug:%s*"on"')
-                end, 4, "haproxy_debug:"),
+                end, 3, "haproxy_debug:"),
             },
         },
         {
             id = 17,
-            title = "ArgoCD Auto-Sync & Self-Heal",
+            title = "ArgoCD: Visual Format (V+<leader>f)",
             goals = {
                 code("ocp_prod svuda", function(lines)
                     local text = play(lines, 17)
                     return not text:find("dev_cluster_17", 1, true) and count_plain(text, "ocp_prod") >= 3
                 end, 1, "^%s*project:"),
-                code("v3.2.0", function(lines)
-                    return oneline(play(lines, 17), 'targetRevision:%s*"v3%.2%.0"%s*$')
-                end, 2, "^%s*targetRevision:"),
-                code("prune: true", function(lines)
-                    return oneline(play(lines, 17), "^%s*prune:%s*true%s*$")
-                end, 3, "^%s*prune:"),
-                code("selfHeal: true", function(lines)
-                    return oneline(play(lines, 17), "^%s*selfHeal:%s*true%s*$")
-                end, 3, "^%s*selfHeal:"),
-                code("CreateNamespace", function(lines)
-                    return oneline(play(lines, 17), "^%s*%-%s*CreateNamespace=true%s*$")
-                end, 4, "CreateNamespace=true"),
+                code("syncPolicy formatiran", function(lines)
+                    local text = play(lines, 17)
+                    return oneline(text, "^  syncPolicy:%s*$")
+                        and oneline(text, "^    automated:%s*$")
+                        and oneline(text, "^      prune: true%s*$")
+                        and oneline(text, "^      selfHeal: true%s*$")
+                end, 2, "^%s*syncPolicy:"),
                 code("skipDryRun off", function(lines)
                     return oneline(play(lines, 17), "^%s*#+%s*skipDryRun:%s*true")
-                end, 4, "skipDryRun:"),
+                end, 3, "skipDryRun:"),
             },
         },
         {
             id = 18,
-            title = "ExternalSecrets & Vault",
+            title = "ExternalSecrets: Undotree (<leader>u)",
             goals = {
-                code("vault_prod svuda", function(lines)
-                    local text = play(lines, 18)
-                    return not text:find("vault_staging_18", 1, true) and count_plain(text, "vault_prod") >= 3
-                end, 1, "secretStoreRef:"),
+                A("<leader>u", "k18:u", 2),
+                code('name: "vault-prod"', function(lines)
+                    return oneline(play(lines, 18), '^%s*name:%s*"vault%-prod"%s*$')
+                end, 2, "secretStoreRef:"),
                 code('refresh "15m"', function(lines)
                     return oneline(play(lines, 18), 'refreshInterval:%s*"15m"%s*$')
-                end, 2, "^%s*refreshInterval:"),
-                code("Owner", function(lines)
-                    return oneline(play(lines, 18), "^%s*creationPolicy:%s*Owner%s*$")
-                end, 3, "^%s*creationPolicy:"),
+                end, 3, "^%s*refreshInterval:"),
                 code("obrisi leak", function(lines)
                     return not play(lines, 18):find("plaintext_leak_18", 1, true)
-                end, 4, "plaintext_leak_18:"),
-                code("insecureTLS off", function(lines)
-                    return oneline(play(lines, 18), "^%s*#+%s*allowInsecureTLS:%s*true")
-                end, 4, "allowInsecureTLS:"),
+                end, 3, "plaintext_leak_18:"),
             },
         },
         {
             id = 19,
-            title = "Prometheus 3AM AlertRule",
+            title = "Prometheus: Multi-File Split",
             goals = {
-                code("alert prvi", function(lines)
-                    return yaml_first_child(play(lines, 19), "^%s*rules:%s*$", "alert:%s*HighPodRestarts%s*$")
-                end, 1, "^%s*alert:"),
-                code('for: "5m"', function(lines)
-                    return oneline(play(lines, 19), 'for:%s*"5m"%s*$')
-                end, 2, "^%s*for:"),
-                code('"critical"', function(lines)
-                    return oneline(play(lines, 19), 'severity:%s*"critical"%s*$')
-                end, 3, "^%s*severity:"),
+                A("otvori prod_defaults.yaml", "k19:vals", 1),
                 code('"sre-platform"', function(lines)
                     return oneline(play(lines, 19), 'team:%s*"sre%-platform"%s*$')
-                end, 3, "^%s*team:"),
+                end, 2, "^%s*team:"),
                 code("runbook URL", function(lines)
                     return oneline(play(lines, 19), 'runbook:%s*"https://wiki%.internal/oom"%s*$')
-                end, 4, "^%s*runbook:"),
+                end, 2, "^%s*runbook:"),
+                code("alert prvi", function(lines)
+                    return yaml_first_child(play(lines, 19), "^%s*rules:%s*$", "alert:%s*HighPodRestarts%s*$")
+                end, 3, "^%s*alert:"),
                 code("mute off", function(lines)
                     return oneline(play(lines, 19), "^%s*#+%s*mute_all_alerts:%s*true")
-                end, 4, "mute_all_alerts:"),
+                end, 3, "mute_all_alerts:"),
             },
         },
         {
             id = 20,
-            title = "DaemonSet Log Collector",
+            title = "DaemonSet: Grep Lov (<leader>pws)",
             goals = {
+                A("<leader>pws / <leader>ps", "k20:grep", 1),
                 code("fluent-bit:3.1", function(lines)
-                    return oneline(play(lines, 20), 'image:%s*"?fluent/fluent%-bit:3%.1"?%s*$')
-                end, 1, "^%s*image:"),
-                code("/var/log/containers", function(lines)
-                    return oneline(play(lines, 20), 'path:%s*"/var/log/containers"%s*$')
-                end, 2, "^%s*path:"),
-                code("readOnly: true", function(lines)
-                    return oneline(play(lines, 20), "^%s*readOnly:%s*true%s*$")
-                end, 2, "^%s*readOnly:"),
+                    return oneline(play(lines, 20), '^%s*image:%s*"fluent/fluent%-bit:3%.1"%s*$')
+                end, 2, "^%s*image:"),
                 code('"Exists"', function(lines)
                     return oneline(play(lines, 20), 'operator:%s*"Exists"%s*$')
                 end, 3, "operator:"),
-                code('"NoSchedule"', function(lines)
-                    return oneline(play(lines, 20), 'effect:%s*"NoSchedule"%s*$')
-                end, 3, "^%s*effect:"),
                 code("drop_all_logs off", function(lines)
                     return oneline(play(lines, 20), "^%s*#+%s*drop_all_logs:%s*true")
-                end, 4, "drop_all_logs:"),
+                end, 3, "drop_all_logs:"),
             },
         },
         {
             id = 21,
-            title = "INCIDENT: CrashLoopBackOff",
+            title = "OOM Incident: Oil & Harpoon",
             goals = {
-                code('memory "1Gi"', function(lines)
-                    return oneline(play(lines, 21), 'memory:%s*"1Gi"%s*$')
-                end, 1, "^%s*memory:"),
-                code('cpu "500m"', function(lines)
-                    return oneline(play(lines, 21), 'cpu:%s*"500m"%s*$')
-                end, 1, "^%s*cpu:"),
-                code("initialDelay: 30", function(lines)
-                    return oneline(play(lines, 21), "^%s*initialDelaySeconds:%s*30%s*$")
-                end, 2, "^%s*initialDelaySeconds:"),
-                code("period: 10", function(lines)
-                    return oneline(play(lines, 21), "^%s*periodSeconds:%s*10%s*$")
-                end, 2, "^%s*periodSeconds:"),
-                code("failureThreshold: 5", function(lines)
-                    return oneline(play(lines, 21), "^%s*failureThreshold:%s*5%s*$")
-                end, 2, "^%s*failureThreshold:"),
-                code("obrisi leak sim", function(lines)
-                    return not play(lines, 21):find("memory_leak_sim_21", 1, true)
-                end, 3, "memory_leak_sim_21:"),
-                code("CRASH_ON_START off", function(lines)
-                    return oneline(play(lines, 21), '^%s*#+%s*CRASH_ON_START:%s*"1"')
-                end, 4, "CRASH_ON_START:"),
+                A("- (Oil)", "k21:oil", 1),
+                {
+                    label = "pinuj learn_k8s.yaml",
+                    step = 1,
+                    test = function(_, ctx)
+                        return (ctx.harpoon_files or {})["learn_k8s.yaml"] == true
+                    end,
+                },
+                {
+                    label = "pinuj prod_defaults.yaml",
+                    step = 1,
+                    test = function(_, ctx)
+                        return (ctx.harpoon_files or {})["prod_defaults.yaml"] == true
+                    end,
+                },
+                A("<C-e>", "k21:menu", 2),
+                A("<C-j> / <C-k>", "k21:jump", 2),
+                code('memory "1Gi" + cpu "500m"', function(lines)
+                    local text = play(lines, 21)
+                    return oneline(text, 'memory:%s*"1Gi"%s*$') and oneline(text, 'cpu:%s*"500m"%s*$')
+                end, 3, "^%s*memory:"),
+                code("probe 30 / 10 / 5", function(lines)
+                    local text = play(lines, 21)
+                    return oneline(text, "^%s*initialDelaySeconds:%s*30%s*$")
+                        and oneline(text, "^%s*periodSeconds:%s*10%s*$")
+                        and oneline(text, "^%s*failureThreshold:%s*5%s*$")
+                end, 3, "^%s*initialDelaySeconds:"),
             },
         },
         {
@@ -493,61 +465,57 @@ function M.k8s(H)
         },
         {
             id = 23,
-            title = "INCIDENT: Expired TLS Cert",
+            title = "GitOps: Gitsigns & Lazygit",
             goals = {
-                code("letsencrypt-prod", function(lines)
-                    return oneline(play(lines, 23), 'name:%s*"letsencrypt%-prod"%s*$')
-                end, 1, "letsencrypt"),
-                code('duration "2160h"', function(lines)
-                    return oneline(play(lines, 23), 'duration:%s*"2160h"%s*$')
-                end, 2, "^%s*duration:"),
-                code('renewBefore "360h"', function(lines)
-                    return oneline(play(lines, 23), 'renewBefore:%s*"360h"%s*$')
-                end, 2, "^%s*renewBefore:"),
-                code("shop.prod.example.com", function(lines)
-                    return oneline(play(lines, 23), 'dnsName:%s*"shop%.prod%.example%.com"%s*$')
-                end, 3, "^%s*dnsName:"),
-                code("obrisi override", function(lines)
-                    return not play(lines, 23):find("expired_override_23", 1, true)
-                end, 4, "expired_override_23:"),
-                code("selfSigned off", function(lines)
-                    return oneline(play(lines, 23), "^%s*#+%s*selfSigned:%s*true")
-                end, 4, "selfSigned:"),
+                A("<leader>ghp", "k23:ghp", 2),
+                A("]h / [h", "k23:h", 2),
+                A("<leader>ghr", "k23:ghr", 3),
+                {
+                    label = 'vraceno na "valid"',
+                    step = 3,
+                    hint = "cert_canary_flag:",
+                    test = function(lines, ctx)
+                        return (ctx.actions or {})["k23:ghr"] == true
+                            and oneline(play(lines, 23), '^%s*cert_canary_flag:%s*"valid"%s*$')
+                    end,
+                },
+                A("<leader>gl (Lazygit)", "k23:gl", 4),
             },
         },
         {
             id = 24,
             title = "BOSS 1: Envoy Sidecar Mesh",
             goals = {
-                code("prod_mesh svuda", function(lines)
+                code("prod_mesh + replicas 4", function(lines)
                     local text = play(lines, 24)
-                    return not text:find("beta_mesh_24", 1, true) and count_plain(text, "prod_mesh") >= 3
+                    return not text:find("beta_mesh_24", 1, true)
+                        and count_plain(text, "prod_mesh") >= 3
+                        and oneline(text, "^%s*replicas:%s*4%s*$")
                 end, 1, "^%s*namespace:"),
-                code("replicas: 4", function(lines)
-                    return oneline(play(lines, 24), "^%s*replicas:%s*4%s*$")
-                end, 2, "^%s*replicas:"),
-                code("runAsNonRoot: true", function(lines)
-                    return oneline(play(lines, 24), "^%s*runAsNonRoot:%s*true%s*$")
-                end, 2, "^%s*runAsNonRoot:"),
-                code("envoy:v1.31", function(lines)
-                    return oneline(play(lines, 24), 'image:%s*"?envoyproxy/envoy:v1%.31"?%s*$')
-                end, 3, "^%s*image:"),
-                code("port 15001", function(lines)
-                    return oneline(play(lines, 24), "^%s*%-%s*containerPort:%s*15001%s*$")
-                end, 3, "containerPort:"),
-                code("ENVOY_LOG off", function(lines)
-                    return oneline(play(lines, 24), '^%s*#+%s*ENVOY_LOG_LEVEL:%s*"trace"')
-                end, 4, "ENVOY_LOG_LEVEL:"),
-                code("obrisi sidecar_junk", function(lines)
-                    return not play(lines, 24):find("sidecar_junk_24", 1, true)
-                end, 4, "sidecar_junk_24:"),
+                code("trash off + ENVOY_LOG off", function(lines)
+                    local text = play(lines, 24)
+                    return not text:find("sidecar_junk_24", 1, true)
+                        and oneline(text, '^%s*#+%s*ENVOY_LOG_LEVEL:%s*"trace"')
+                end, 2, "ENVOY_LOG_LEVEL:"),
+                code("mesh-svc-a/b/c", function(lines)
+                    local text = play(lines, 24)
+                    return oneline(text, '^%s*%-%s*"mesh%-svc%-a"%s*$')
+                        and oneline(text, '^%s*%-%s*"mesh%-svc%-b"%s*$')
+                        and oneline(text, '^%s*%-%s*"mesh%-svc%-c"%s*$')
+                end, 3, "^%s*mesh_endpoints:"),
                 code("init -> app -> envoy", function(lines)
                     return ordered_lines(play(lines, 24), {
                         '"init%-config"',
                         '"app"',
                         '"envoy%-sidecar"',
                     })
-                end, 5, '"init%-config"'),
+                end, 4, '"init%-config"'),
+                code("format envoy + port 15001", function(lines)
+                    local text = play(lines, 24)
+                    return oneline(text, "^        %- name: envoy%-sidecar%s*$")
+                        and oneline(text, '^          image: "envoyproxy/envoy:v1%.31"%s*$')
+                        and oneline(text, "^            %- containerPort: 15001%s*$")
+                end, 5, "envoy%-sidecar"),
             },
         },
         {
