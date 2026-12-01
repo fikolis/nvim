@@ -1,0 +1,26 @@
+# Companion Jinja2 sablon za DevOps Pro Dojo (learning/ansible_pro/)
+# Otvori ga kroz Oil (`-` -> `templates/` -> `<Enter>`) ili Harpoon (`<Space>a`)!
+
+worker_processes {{ worker_processes | default('auto') }};
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    server {
+        listen {{ prod_upstream_port | default('8443') }} ssl;
+        server_name {{ app_domain }};
+
+        {% if enable_tls %}
+        ssl_certificate {{ prod_tls_cert }};
+        {% endif %}
+
+        # Referenca za Nivo 12 (Grep): PRO_SECRET_TOKEN_NAME = vault-rhel9-ops-42
+        add_header X-Release "{{ prod_release_version }}";
+
+        location / {
+            proxy_pass http://127.0.0.1:{{ app_port | default('8080') }};
+        }
+    }
+}

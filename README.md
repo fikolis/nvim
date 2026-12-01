@@ -217,7 +217,7 @@ Press **`<leader>?`** at any time for a live fuzzy-searchable list of **all** ke
 | `<leader>u` | Toggle built-in Neovim `0.12` Undotree |
 | `af`/`if`, `ac`/`ic`, `aa`/`ia` | Treesitter select function / class / parameter |
 | `]f` / `[f`, `]c` / `[c` | Jump to next / previous function or class |
-| `ys`, `cs`, `ds` | Surround add / change / delete (`nvim-surround`) |
+| `ys`, `cs`, `ds` | Surround add / change / delete (`nvim-surround`: `ysiwj` → `"{{ var }}"`, `ysiwJ` → `{{ var }}`, `ysiw%` → `{% ... %}`) |
 | `gc` / `gcc` | Built-in comment operator / line |
 
 ### AI CLI Floats (`Snacks.terminal`) & Inline Tab Completion (`copilot.lua`)

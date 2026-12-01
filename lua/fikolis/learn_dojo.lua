@@ -1,16 +1,19 @@
--- Checker for learn_nvim.lua.
+-- Multi-game interactive Dojo checker (learning/learn_nvim.lua & learning/learn_nvim.yaml).
 -- Code goals read the play region (between IGRAJ OVDE and OCEKIVANI).
--- Key goals use vim.on_key's typed chord: the keys the user hit, not the
--- mapping expansion. Empty `typed` is the expansion itself and is ignored.
--- The buffer is `acwrite`, so :w never touches disk. ExitPre reloads the
--- file from disk so quitting does not prompt and does not save the exercise.
+-- Key goals use keymap hooks + vim.on_key's typed chord.
+-- The buffer is `acwrite`, so :w saves to the player's JSON save slot without touching disk.
+-- ExitPre auto-saves progress and restores disk text so quitting never dirties the repo.
 
 local M = {}
 
 local NS = vim.api.nvim_create_namespace("learn_dojo_marks")
 
+local GAMES = {}
+local GAMES_ORDER = { "core", "k8s", "ansible", "pro" }
+
 local state = {
     player = "default",
+    game = "core",
     players = {},
     actions = {},
     solved = {},
@@ -18,14 +21,41 @@ local state = {
     ai_counts = {},
     runs = 0,
     saved_lines = nil,
+    saved_disk_sig = nil,
     announced = {},
     session = false,
-    greeted = false,
+    greeted = {},
     pausing = {},
     victory = {},
     armed = {},
     seen_fp = {},
 }
+
+local function disk_sig_for(buf)
+    if not buf or not vim.api.nvim_buf_is_valid(buf) then
+        return nil
+    end
+    local name = vim.api.nvim_buf_get_name(buf)
+    if name == "" or vim.fn.filereadable(name) ~= 1 then
+        return nil
+    end
+    local ok, lines = pcall(vim.fn.readfile, name)
+    if not ok or type(lines) ~= "table" then
+        return nil
+    end
+    return vim.fn.sha256(table.concat(lines, "\n"))
+end
+
+local function can_restore_saved_lines(buf)
+    if type(state.saved_lines) ~= "table" or #state.saved_lines <= 10 then
+        return false
+    end
+    local cur_sig = disk_sig_for(buf)
+    if not cur_sig or not state.saved_disk_sig or state.saved_disk_sig ~= cur_sig then
+        return false
+    end
+    return true
+end
 
 local function progress_path()
     if vim.g.learn_dojo_progress and vim.g.learn_dojo_progress ~= "" then
@@ -66,17 +96,48 @@ local function make_empty_slot()
         runs = 0,
         saved_at = os.date("%Y-%m-%d %H:%M"),
         saved_lines = nil,
+        saved_disk_sig = nil,
     }
 end
 
-local function apply_slot(name)
+local function ensure_player_record(name)
     local key = clean_player_name(name) or "default"
-    local slot = state.players[key]
-    if type(slot) ~= "table" then
-        slot = make_empty_slot()
-        state.players[key] = slot
+    local rec = state.players[key]
+    if type(rec) ~= "table" then
+        rec = { games = {} }
+        state.players[key] = rec
+    elseif type(rec.games) ~= "table" then
+        -- Migrate single-game player slot into games.core
+        local legacy = {
+            actions = type(rec.actions) == "table" and rec.actions or {},
+            solved = type(rec.solved) == "table" and rec.solved or {},
+            harpoon_files = type(rec.harpoon_files) == "table" and rec.harpoon_files or {},
+            ai_counts = type(rec.ai_counts) == "table" and rec.ai_counts or {},
+            runs = tonumber(rec.runs) or 0,
+            saved_at = rec.saved_at or os.date("%Y-%m-%d %H:%M"),
+            saved_lines = type(rec.saved_lines) == "table" and rec.saved_lines or nil,
+        }
+        rec = { games = { core = legacy } }
+        state.players[key] = rec
     end
+    return rec, key
+end
+
+local function get_player_game_slot(player_name, game_id)
+    local rec = ensure_player_record(player_name)
+    local gid = game_id or state.game or "core"
+    if type(rec.games[gid]) ~= "table" then
+        rec.games[gid] = make_empty_slot()
+    end
+    return rec.games[gid]
+end
+
+local function apply_slot(name, game_id)
+    local gid = game_id or state.game or "core"
+    local _, key = ensure_player_record(name)
+    local slot = get_player_game_slot(key, gid)
     state.player = key
+    state.game = gid
     state.actions = type(slot.actions) == "table" and vim.deepcopy(slot.actions) or {}
     state.solved = type(slot.solved) == "table" and vim.deepcopy(slot.solved) or {}
     state.harpoon_files = type(slot.harpoon_files) == "table" and vim.deepcopy(slot.harpoon_files) or {}
@@ -85,18 +146,26 @@ local function apply_slot(name)
     state.saved_lines = (type(slot.saved_lines) == "table" and #slot.saved_lines > 10)
             and vim.deepcopy(slot.saved_lines)
         or nil
+    state.saved_disk_sig = type(slot.saved_disk_sig) == "string" and slot.saved_disk_sig or nil
     state.announced = {}
     state.armed = {}
     state.seen_fp = {}
 end
 
-local function sync_active_slot(buf_lines)
-    local key = clean_player_name(state.player) or "default"
+local function sync_active_slot(buf_lines, buf_sig)
+    local rec, key = ensure_player_record(state.player)
+    local gid = state.game or "core"
     state.player = key
     if buf_lines ~= nil then
-        state.saved_lines = buf_lines and vim.deepcopy(buf_lines) or nil
+        if buf_lines then
+            state.saved_lines = vim.deepcopy(buf_lines)
+            state.saved_disk_sig = buf_sig or state.saved_disk_sig
+        else
+            state.saved_lines = nil
+            state.saved_disk_sig = nil
+        end
     end
-    state.players[key] = {
+    rec.games[gid] = {
         actions = vim.deepcopy(state.actions),
         solved = vim.deepcopy(state.solved),
         harpoon_files = vim.deepcopy(state.harpoon_files),
@@ -104,6 +173,7 @@ local function sync_active_slot(buf_lines)
         runs = state.runs or 0,
         saved_at = os.date("%Y-%m-%d %H:%M"),
         saved_lines = state.saved_lines and vim.deepcopy(state.saved_lines) or nil,
+        saved_disk_sig = state.saved_disk_sig,
     }
 end
 
@@ -111,17 +181,18 @@ local function write_store()
     local path = progress_path()
     local dir = vim.fn.fnamemodify(path, ":h")
     if vim.fn.isdirectory(dir) == 0 then
-        vim.fn.mkdir(dir, "p")
+        pcall(vim.fn.mkdir, dir, "p")
     end
     local payload = {
         active = state.player,
+        active_game = state.game,
         players = state.players,
     }
-    vim.fn.writefile({ vim.json.encode(payload) }, path)
+    pcall(vim.fn.writefile, { vim.json.encode(payload) }, path)
 end
 
-local function save_progress(buf_lines)
-    sync_active_slot(buf_lines)
+local function save_progress(buf_lines, buf_sig)
+    sync_active_slot(buf_lines, buf_sig)
     write_store()
 end
 
@@ -129,32 +200,40 @@ local function load_progress()
     local ok, lines = pcall(vim.fn.readfile, progress_path())
     if not ok or type(lines) ~= "table" or #lines == 0 then
         state.players = {}
-        apply_slot("default")
+        apply_slot("default", "core")
         return
     end
     local decoded_ok, decoded = pcall(vim.json.decode, table.concat(lines, "\n"))
     if not decoded_ok or type(decoded) ~= "table" then
         state.players = {}
-        apply_slot("default")
+        apply_slot("default", "core")
         return
     end
     if type(decoded.players) == "table" then
         state.players = decoded.players
+        for pname in pairs(state.players) do
+            ensure_player_record(pname)
+        end
         local active = clean_player_name(decoded.active) or "default"
-        apply_slot(active)
+        local gid = (type(decoded.active_game) == "string" and GAMES[decoded.active_game]) and decoded.active_game
+            or "core"
+        apply_slot(active, gid)
     else
-        -- Migrate legacy single-player save format into "default"
         state.players = {
             default = {
-                actions = type(decoded.actions) == "table" and decoded.actions or {},
-                solved = type(decoded.solved) == "table" and decoded.solved or {},
-                harpoon_files = type(decoded.harpoon_files) == "table" and decoded.harpoon_files or {},
-                ai_counts = type(decoded.ai_counts) == "table" and decoded.ai_counts or {},
-                runs = tonumber(decoded.runs) or 0,
-                saved_at = os.date("%Y-%m-%d %H:%M"),
+                games = {
+                    core = {
+                        actions = type(decoded.actions) == "table" and decoded.actions or {},
+                        solved = type(decoded.solved) == "table" and decoded.solved or {},
+                        harpoon_files = type(decoded.harpoon_files) == "table" and decoded.harpoon_files or {},
+                        ai_counts = type(decoded.ai_counts) == "table" and decoded.ai_counts or {},
+                        runs = tonumber(decoded.runs) or 0,
+                        saved_at = os.date("%Y-%m-%d %H:%M"),
+                    },
+                },
             },
         }
-        apply_slot("default")
+        apply_slot("default", "core")
     end
 end
 
@@ -178,17 +257,19 @@ local function sorted_player_names()
     return names
 end
 
-local function level_range(lines, level)
+local function level_range(lines, level, comment)
+    local p = comment or "%-%-"
     local tag = string.format("%02d", level)
     local start_i, end_i
     for i, line in ipairs(lines) do
-        if not start_i and line:match("^%-%- NIVO " .. tag .. "[^%d]") then
+        if not start_i and line:match("^" .. p .. " NIVO " .. tag .. "[^%d]") then
             start_i = i
         elseif
             start_i
             and (
-                line:match("^%-%- NIVO %d")
-                or line:match("^%-%- =====")
+                line:match("^" .. p .. " NIVO %d")
+                or line:match("^" .. p .. " =====")
+                or line:match("^%-%-%-%s*$")
                 or line:match("^%-%- Izvoz da Lua")
                 or line:match("^M%.refs%s*=")
             )
@@ -203,21 +284,22 @@ local function level_range(lines, level)
     return start_i, end_i or #lines
 end
 
-local function extract_play(lines, level)
-    local start_i, end_i = level_range(lines, level)
+local function extract_play(lines, level, comment)
+    local p = comment or "%-%-"
+    local start_i, end_i = level_range(lines, level, p)
     if not start_i then
         return ""
     end
     local from = start_i
     for i = start_i, end_i do
-        if lines[i]:match("^%-%- IGRAJ OVDE:") then
+        if lines[i]:match("^" .. p .. " IGRAJ OVDE:") then
             from = i + 1
             break
         end
     end
     local to = end_i
     for i = from, end_i do
-        if lines[i]:match("^%-%- OCEKIVANI") then
+        if lines[i]:match("^" .. p .. " OCEKIVANI") then
             to = i - 1
             break
         end
@@ -230,16 +312,18 @@ end
 
 local play_cache = setmetatable({}, { __mode = "k" })
 
-local function play(lines, level)
+local function play(lines, level, comment)
+    local p = comment or "%-%-"
     local cached = play_cache[lines]
     if not cached then
         cached = {}
         play_cache[lines] = cached
     end
-    if cached[level] == nil then
-        cached[level] = extract_play(lines, level)
+    local key = p .. ":" .. tostring(level)
+    if cached[key] == nil then
+        cached[key] = extract_play(lines, level, p)
     end
-    return cached[level]
+    return cached[key]
 end
 
 local function oneline(text, pat)
@@ -950,16 +1034,41 @@ local function define_hl()
     vim.api.nvim_set_hl(0, "DojoDone", { fg = "#a6e3a1", bold = true })
     vim.api.nvim_set_hl(0, "DojoTodo", { fg = "#f9e2af", bold = true })
     vim.api.nvim_set_hl(0, "DojoPending", { fg = "#6c7086" })
+    local ok, coach = pcall(require, "fikolis.learn_coach")
+    if ok and type(coach.define_hl) == "function" then
+        coach.define_hl()
+    end
 end
 
-local function dojo_bufs()
+local function dojo_bufs(game_id)
     local list = {}
     for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-        if vim.b[buf].learn_dojo and vim.api.nvim_buf_is_loaded(buf) then
+        local gid = vim.b[buf].learn_dojo
+        if gid and vim.api.nvim_buf_is_loaded(buf) and (not game_id or gid == game_id) then
             list[#list + 1] = buf
         end
     end
     return list
+end
+
+local function detect_game_id(name)
+    local tail = vim.fn.fnamemodify(name or "", ":t")
+    for _, gid in ipairs(GAMES_ORDER) do
+        if GAMES[gid] and GAMES[gid].file == tail then
+            return gid
+        end
+    end
+    return nil
+end
+
+local function active_game(buf)
+    if buf and vim.api.nvim_buf_is_valid(buf) then
+        local gid = vim.b[buf].learn_dojo
+        if type(gid) == "string" and GAMES[gid] then
+            return GAMES[gid]
+        end
+    end
+    return GAMES[state.game] or GAMES.core
 end
 
 local function current_dojo()
@@ -967,18 +1076,41 @@ local function current_dojo()
     if vim.b[buf].learn_dojo then
         return buf
     end
-    return dojo_bufs()[1]
+    return dojo_bufs(state.game)[1] or dojo_bufs()[1]
 end
 
 local function dojo_current()
-    return vim.b[vim.api.nvim_get_current_buf()].learn_dojo == true
+    return vim.b[vim.api.nvim_get_current_buf()].learn_dojo ~= nil
+end
+
+local function ensure_game_for_buf(buf)
+    if not buf or not vim.api.nvim_buf_is_valid(buf) then
+        return nil
+    end
+    local gid = vim.b[buf].learn_dojo
+    if type(gid) ~= "string" or not GAMES[gid] then
+        return nil
+    end
+    if state.game ~= gid then
+        local prev_buf = dojo_bufs(state.game)[1]
+        if prev_buf and vim.api.nvim_buf_is_valid(prev_buf) then
+            sync_active_slot(vim.api.nvim_buf_get_lines(prev_buf, 0, -1, false), disk_sig_for(prev_buf))
+        else
+            sync_active_slot()
+        end
+        apply_slot(state.player, gid)
+        write_store()
+    end
+    return GAMES[gid]
 end
 
 local function section_at(buf, lnum)
+    local game = active_game(buf)
+    local p = game and game.comment or "%-%-"
     local lines = vim.api.nvim_buf_get_lines(buf, 0, lnum, false)
     local current
     for _, line in ipairs(lines) do
-        local n = line:match("^%-%- NIVO (%d+)")
+        local n = line:match("^" .. p .. " NIVO (%d+)")
         if n then
             current = tonumber(n)
         end
@@ -994,14 +1126,16 @@ local function section_now()
     return section_at(buf, vim.api.nvim_win_get_cursor(0)[1])
 end
 
-function M.evaluate(lines, ctx)
+function M.evaluate(lines, ctx, game_id)
     ctx = ctx or state
     ctx.actions = ctx.actions or {}
     ctx.solved = ctx.solved or {}
     ctx.harpoon_files = ctx.harpoon_files or {}
+    local game = GAMES[game_id or state.game] or GAMES.core
+    local levels = game.levels
     local results = {}
     local done_n = 0
-    for _, level in ipairs(LEVELS) do
+    for _, level in ipairs(levels) do
         local total = #level.goals
         local have = 0
         local missing = {}
@@ -1117,13 +1251,15 @@ end
 
 local function draw_marks(buf, lines, results)
     vim.api.nvim_buf_clear_namespace(buf, NS, 0, -1)
+    local game = active_game(buf)
+    local p = game and game.comment or "%-%-"
     local by_id = result_map(results)
     local cur_steps = nil
     local cur_line_groups = nil
     local in_play = false
 
     for i, line in ipairs(lines) do
-        local n = line:match("^%-%- NIVO (%d+)")
+        local n = line:match("^" .. p .. " NIVO (%d+)")
         if n then
             local cur_result = by_id[tonumber(n)]
             cur_steps = nil
@@ -1176,14 +1312,14 @@ local function draw_marks(buf, lines, results)
                     cur_line_groups = line_groups
                 end
             end
-        elseif line:match("^%-%- IGRAJ OVDE:") then
+        elseif line:match("^" .. p .. " IGRAJ OVDE:") then
             cur_steps = nil
             in_play = true
-        elseif line:match("^%-%- OCEKIVANI") or line:match("^%-%- =====") then
+        elseif line:match("^" .. p .. " OCEKIVANI") or line:match("^" .. p .. " =====") or line:match("^%-%-%-%s*$") then
             cur_steps = nil
             in_play = false
-        elseif cur_steps and line:match("^%-%-") then
-            local step_num = tonumber(line:match("^%-%-%s+(%d+)%.%s"))
+        elseif cur_steps and line:match("^" .. p) then
+            local step_num = tonumber(line:match("^" .. p .. "%s+(%d+)%.%s"))
             local group_goals = step_num and cur_steps[step_num]
             if group_goals then
                 cur_steps[step_num] = nil
@@ -1202,6 +1338,8 @@ local function draw_marks(buf, lines, results)
 end
 
 local function paint_winbar(buf, results, done_n)
+    local game = active_game(buf)
+    local total_levels = #game.levels
     local section
     if vim.api.nvim_get_current_buf() == buf then
         section = section_at(buf, vim.api.nvim_win_get_cursor(0)[1])
@@ -1233,7 +1371,14 @@ local function paint_winbar(buf, results, done_n)
     end
     local runs = (state.runs or 0) > 0 and ("  runda " .. state.runs) or ""
     local player = (state.player or "default"):gsub("%%", "%%%%")
-    local bar = string.format("%%#DojoDone# DOJO [%s] %d/33%s%s", player, done_n, runs, extra)
+    local bar = string.format(
+        "%%#DojoDone# DOJO [%s] %d/%d%s%s%%=%%#DojoPending#g? resenje  :DojoGrammar ",
+        player,
+        done_n,
+        total_levels,
+        runs,
+        extra
+    )
     for _, win in ipairs(vim.api.nvim_list_wins()) do
         if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf then
             pcall(vim.api.nvim_set_option_value, "winbar", bar, { win = win })
@@ -1280,13 +1425,15 @@ end
 local refresh
 
 local function maybe_victory(buf, results, done_n)
-    if done_n ~= #LEVELS or state.victory[buf] or state.pausing[buf] then
+    local game = active_game(buf)
+    local total = #game.levels
+    if done_n ~= total or state.victory[buf] or state.pausing[buf] then
         return
     end
     state.victory[buf] = true
     state.pausing[buf] = true
     vim.bo[buf].modifiable = false
-    vim.notify("Sve 33 vezbe su gotove. Fajl se vraca na pocetak.", vim.log.levels.INFO)
+    vim.notify(string.format("Sve %d vezbe su gotove (%s). Fajl se vraca na pocetak.", total, game.title), vim.log.levels.INFO)
     vim.defer_fn(function()
         if not vim.api.nvim_buf_is_valid(buf) then
             return
@@ -1316,8 +1463,10 @@ refresh = function(buf, announce)
     if not vim.api.nvim_buf_is_valid(buf) or state.pausing[buf] then
         return
     end
+    local game = ensure_game_for_buf(buf) or active_game(buf)
+    local total = #game.levels
     local cursor_changed = false
-    if vim.api.nvim_get_current_buf() == buf then
+    if game.id == "core" and vim.api.nvim_get_current_buf() == buf then
         local row = vim.api.nvim_win_get_cursor(0)[1]
         local near = vim.api.nvim_buf_get_lines(buf, math.max(0, row - 1), row + 1, false)
         local joined = table.concat(near, "\n")
@@ -1334,7 +1483,7 @@ refresh = function(buf, announce)
     end
 
     local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-    local results, done_n = M.evaluate(lines, state)
+    local results, done_n = M.evaluate(lines, state, game.id)
     local solved_changed = false
     for _, result in ipairs(results) do
         local key = tostring(result.id)
@@ -1355,8 +1504,6 @@ refresh = function(buf, announce)
 
     if not state.armed[buf] then
         state.armed[buf] = true
-        -- Opening the file must not toast progress that was already saved.
-        -- A real solve on that first pass still announces below.
         if not announce then
             for _, result in ipairs(results) do
                 if result.done then
@@ -1373,7 +1520,7 @@ refresh = function(buf, announce)
                 state.announced[result.id] = true
                 if announce then
                     vim.notify(
-                        string.format("Nivo %02d gotov (%d/33) — %s", result.id, done_n, result.title),
+                        string.format("Nivo %02d gotov (%d/%d) — %s", result.id, done_n, total, result.title),
                         vim.log.levels.INFO
                     )
                 end
@@ -1418,7 +1565,7 @@ local function touch()
     vim.schedule(function()
         scheduled_touch = false
         save_progress()
-        for _, buf in ipairs(dojo_bufs()) do
+        for _, buf in ipairs(dojo_bufs(state.game)) do
             refresh(buf, true)
         end
     end)
@@ -1434,11 +1581,111 @@ end
 
 local last_handled = {}
 
+local TYPED_K8S = {
+    ["<space>qb"] = "k16:qb",
+    ["]d"] = "k16:d",
+    ["[d"] = "k16:d",
+    ["<space>vd"] = "k16:vd",
+    ["<space>u"] = "k18:u",
+    ["<space>pws"] = "k20:grep",
+    ["<space>pWs"] = "k20:grep",
+    ["<space>ps"] = "k20:grep",
+    ["-"] = "k21:oil",
+    ["<space>a"] = "k21:add",
+    ["<c-e>"] = "k21:menu",
+    ["<c-j>"] = "k21:jump",
+    ["<c-k>"] = "k21:jump",
+    ["<c-h>"] = "k21:jump",
+    ["<space>ghp"] = "k23:ghp",
+    ["]h"] = "k23:h",
+    ["[h"] = "k23:h",
+    ["<space>ghr"] = "k23:ghr",
+    ["<space>gl"] = "k23:gl",
+}
+
+local ANY_BUF_K8S = {
+    ["k21:add"] = true,
+    ["k21:menu"] = true,
+    ["k21:jump"] = true,
+    ["k23:gl"] = true,
+}
+
+local TYPED_PRO = {
+    ["<space>qb"] = "p07:qb",
+    ["]d"] = "p07:d",
+    ["[d"] = "p07:d",
+    ["<space>vd"] = "p07:vd",
+    ["<space>u"] = "p09:u",
+    ["-"] = "p10:oil",
+    ["<space>a"] = "p11:add",
+    ["<c-e>"] = "p11:menu",
+    ["<c-j>"] = "p11:j",
+    ["<c-k>"] = "p11:k",
+    ["<c-h>"] = "p11:h",
+    ["<space>pws"] = "p12:grep",
+    ["<space>pWs"] = "p12:grep",
+    ["<space>ps"] = "p12:grep",
+    ["<space>ghp"] = "p13:ghp",
+    ["]h"] = "p13:h",
+    ["[h"] = "p13:h",
+    ["<space>ghr"] = "p13:ghr",
+    ["<space>gl"] = "p14:gl",
+    ["<space>gs"] = "p14:gs",
+    ["<space>ghb"] = "p14:ghb",
+}
+
+local ANY_BUF_PRO = {
+    ["p11:add"] = true,
+    ["p11:menu"] = true,
+    ["p11:j"] = true,
+    ["p11:k"] = true,
+    ["p11:h"] = true,
+    ["p14:gl"] = true,
+    ["p14:gs"] = true,
+}
+
 local function handle(token, mode)
     if not state.session or token == nil or token == "" then
         return
     end
     if mode:sub(1, 2) == "no" or mode:sub(1, 1) == "c" then
+        return
+    end
+
+    if state.game == "pro" or state.game == "k8s" then
+        if mode ~= "n" then
+            return
+        end
+        local map_tbl = state.game == "pro" and TYPED_PRO or TYPED_K8S
+        local any_tbl = state.game == "pro" and ANY_BUF_PRO or ANY_BUF_K8S
+        local id = map_tbl[token]
+        if not id then
+            return
+        end
+        local uv = vim.uv or vim.loop
+        local now = uv and uv.hrtime and uv.hrtime() or 0
+        if now > 0 and last_handled[id] and (now - last_handled[id]) < 150000000 then
+            return
+        end
+        last_handled[id] = now
+        if not any_tbl[id] and not dojo_current() then
+            return
+        end
+        if id == "p11:add" or id == "k21:add" then
+            local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ":t")
+            if name ~= "" and not state.harpoon_files[name] then
+                state.harpoon_files[name] = true
+                touch()
+            end
+            return
+        end
+        if mark_action(id) then
+            touch()
+        end
+        return
+    end
+
+    if state.game ~= "core" then
         return
     end
 
@@ -1558,7 +1805,7 @@ local function wrap_keymap_list(maps, target_buf)
     for _, m in ipairs(maps) do
         if m.expr ~= 1 and (not m.callback or not wrapped_cbs[m.callback]) then
             local token = norm_lhs(m.lhs)
-            local id = token and (token == "<c-h>" and "23:h" or TYPED[token])
+            local id = token and (token == "<c-h>" and "23:h" or TYPED[token] or TYPED_PRO[token] or TYPED_K8S[token])
             if id and not INSERT[id] then
                 local orig_cb = m.callback
                 local cmd = (not orig_cb and type(m.rhs) == "string")
@@ -1600,21 +1847,33 @@ end
 
 local function attach(buf)
     local name = vim.api.nvim_buf_get_name(buf)
-    if vim.fn.fnamemodify(name, ":t") ~= "learn_nvim.lua" then
+    local gid = detect_game_id(name)
+    if not gid then
         return
     end
     if vim.b[buf].learn_dojo then
+        ensure_game_for_buf(buf)
         return
     end
-    vim.b[buf].learn_dojo = true
+    vim.b[buf].learn_dojo = gid
     state.session = true
-    vim.bo[buf].buftype = "acwrite"
-    if type(state.saved_lines) == "table" and #state.saved_lines > 10 then
+    local game = ensure_game_for_buf(buf) or GAMES[gid]
+    -- Keep buftype == "" so gitsigns/treesitter/linters attach normally; BufWriteCmd intercepts :w cleanly.
+    if can_restore_saved_lines(buf) then
         apply_buffer_lines(buf, state.saved_lines)
+    elseif state.saved_lines ~= nil then
+        -- Disk file was updated (e.g. git pull); discard stale buffer snapshot while keeping solved progress
+        state.saved_lines = nil
+        state.saved_disk_sig = nil
+        save_progress(false)
     end
     wrap_keymaps(buf)
     vim.schedule(function()
         if vim.api.nvim_buf_is_valid(buf) then
+            local ok, gs = pcall(require, "gitsigns")
+            if ok and type(gs.attach) == "function" then
+                pcall(gs.attach, buf)
+            end
             wrap_keymaps(buf)
         end
     end)
@@ -1643,21 +1902,30 @@ local function attach(buf)
             if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf then
                 pcall(vim.api.nvim_set_option_value, "winbar", "", { win = win })
             end
+            local ok, coach = pcall(require, "fikolis.learn_coach")
+            if ok and type(coach.close_hud) == "function" then
+                coach.close_hud()
+            end
         end,
     })
     vim.keymap.set("n", "<leader><leader>", function()
         vim.notify("Dojo fajl se ne source-uje.", vim.log.levels.WARN)
     end, { buffer = buf, desc = "Dojo: ne source-uj ovaj fajl" })
+    vim.keymap.set("n", "g?", function()
+        M.hint()
+    end, { buffer = buf, desc = "Dojo: vizuelni hint i resenje za trenutni nivo" })
 
-    if not state.greeted then
-        state.greeted = true
+    if not state.greeted[gid] then
+        state.greeted[gid] = true
         vim.schedule(function()
             local solved_n = count_solved({ solved = state.solved })
             vim.notify(
                 string.format(
-                    "Learn dojo [%s] %d/33 — :DojoNew, :DojoSave (ili :w), :DojoLoad, :DojoNext",
+                    "Dojo [%s] %s (%d/%d) — g? / :DojoHint (resenje), :DojoGrammar, :DojoCoach, :DojoGames",
                     state.player or "default",
-                    solved_n
+                    game.title,
+                    solved_n,
+                    #game.levels
                 ),
                 vim.log.levels.INFO
             )
@@ -1676,49 +1944,163 @@ local function focus_dojo(buf)
     return true
 end
 
+local function jump_to_level(buf, level_id)
+    if not buf or not vim.api.nvim_buf_is_valid(buf) or not level_id then
+        return
+    end
+    focus_dojo(buf)
+    local game = ensure_game_for_buf(buf) or active_game(buf)
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    local tag = string.format("%02d", level_id)
+    local p = game.comment
+    for i, line in ipairs(lines) do
+        if line:match("^" .. p .. " NIVO " .. tag .. "[^%d]") then
+            vim.api.nvim_win_set_cursor(0, { i, 0 })
+            vim.cmd("normal! zz")
+            refresh(buf, false)
+            return
+        end
+    end
+end
+
 function M.status()
     local buf = current_dojo()
     if not buf then
-        vim.notify("Otvori learn_nvim.lua, pa ponovo :Dojo.", vim.log.levels.WARN)
+        vim.notify("Otvori igru sa :DojoGames.", vim.log.levels.WARN)
         return
     end
+    local game = ensure_game_for_buf(buf) or active_game(buf)
     local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-    local results, done_n = M.evaluate(lines, state)
+    local results, done_n = M.evaluate(lines, state, game.id)
+
     local out = {
         string.format(
-            "Dojo [%s] %d/33    zavrsenih rundi: %d    igraca: %d",
+            " Dojo [%s] %s  %d/%d    rundi: %d    igraca: %d",
             state.player or "default",
+            game.title,
             done_n,
+            #game.levels,
             state.runs or 0,
             #sorted_player_names()
         ),
+        " " .. string.rep("─", 74),
     }
+    local row_to_level = {}
+    local line_hls = { [1] = "DojoCoachTitle", [2] = "DojoCoachDim" }
+    local first_todo_row = nil
+
     for _, result in ipairs(results) do
+        local row = #out + 1
+        row_to_level[row] = result.id
         if result.done then
-            out[#out + 1] = string.format("  %02d  ✓  %s", result.id, result.title)
+            out[row] = string.format("  %02d  ✓     %s", result.id, result.title)
+            line_hls[row] = "DojoDone"
         else
-            out[#out + 1] = string.format(
-                "  %02d  %d/%d  %s  ·  fali: %s",
+            if not first_todo_row then
+                first_todo_row = row
+            end
+            out[row] = string.format(
+                "  %02d  %d/%-3d %s  ·  fali: %s",
                 result.id,
                 result.have,
                 result.total,
                 result.title,
                 result.missing_all
             )
+            line_hls[row] = result.have > 0 and "DojoTodo" or "DojoPending"
         end
     end
-    vim.notify(table.concat(out, "\n"), vim.log.levels.INFO)
+    out[#out + 1] = " " .. string.rep("─", 74)
+    line_hls[#out] = "DojoCoachDim"
+    out[#out + 1] = " [Enter] Skoci na nivo   |   [h] Resenje (:DojoHint)   |   [q / Esc] Zatvori"
+    line_hls[#out] = "DojoCoachKey"
+
+    local fbuf = vim.api.nvim_create_buf(false, true)
+    vim.bo[fbuf].bufhidden = "wipe"
+    vim.bo[fbuf].buftype = "nofile"
+    vim.bo[fbuf].swapfile = false
+    vim.api.nvim_buf_set_lines(fbuf, 0, -1, false, out)
+    local ns = vim.api.nvim_create_namespace("learn_dojo_status")
+    for r, hl in pairs(line_hls) do
+        vim.api.nvim_buf_set_extmark(fbuf, ns, r - 1, 0, {
+            end_col = #out[r],
+            hl_group = hl,
+        })
+    end
+    vim.bo[fbuf].modifiable = false
+
+    local max_w = 0
+    for _, l in ipairs(out) do
+        max_w = math.max(max_w, vim.fn.strdisplaywidth(l))
+    end
+    local ui_w = vim.o.columns
+    local ui_h = vim.o.lines - 2
+    local width = math.min(math.max(max_w + 3, 64), math.max(40, ui_w - 6))
+    local height = math.min(#out, math.max(10, ui_h - 4))
+    local row = math.max(0, math.floor((ui_h - height) / 2))
+    local col = math.max(0, math.floor((ui_w - width) / 2))
+
+    local ok, win = pcall(vim.api.nvim_open_win, fbuf, true, {
+        relative = "editor",
+        row = row,
+        col = col,
+        width = width,
+        height = height,
+        style = "minimal",
+        border = "rounded",
+        title = string.format(" Dojo Status (%d/%d) ", done_n, #game.levels),
+        title_pos = "center",
+    })
+    if not ok then
+        vim.notify(table.concat(out, "\n"), vim.log.levels.INFO)
+        return
+    end
+
+    pcall(function()
+        vim.wo[win].cursorline = true
+        vim.wo[win].wrap = false
+        vim.wo[win].winhl = "Normal:NormalFloat,FloatBorder:DojoCoachBorder,FloatTitle:DojoCoachTitle"
+    end)
+    if first_todo_row then
+        pcall(vim.api.nvim_win_set_cursor, win, { first_todo_row, 2 })
+    end
+
+    local function close()
+        if vim.api.nvim_win_is_valid(win) then
+            vim.api.nvim_win_close(win, true)
+        end
+    end
+    vim.keymap.set("n", "q", close, { buffer = fbuf, nowait = true, silent = true })
+    vim.keymap.set("n", "<Esc>", close, { buffer = fbuf, nowait = true, silent = true })
+    vim.keymap.set("n", "<C-c>", close, { buffer = fbuf, nowait = true, silent = true })
+    vim.keymap.set("n", "<CR>", function()
+        local id = row_to_level[vim.api.nvim_win_get_cursor(win)[1]]
+        close()
+        if id then
+            jump_to_level(buf, id)
+        end
+    end, { buffer = fbuf, nowait = true, silent = true })
+    vim.keymap.set("n", "h", function()
+        local id = row_to_level[vim.api.nvim_win_get_cursor(win)[1]]
+        close()
+        if id then
+            jump_to_level(buf, id)
+            M.hint(id)
+        end
+    end, { buffer = fbuf, nowait = true, silent = true })
+    return win
 end
 
 function M.next()
     local buf = current_dojo()
     if not buf then
-        vim.notify("Otvori learn_nvim.lua.", vim.log.levels.WARN)
+        vim.notify("Otvori igru sa :DojoGames.", vim.log.levels.WARN)
         return
     end
     focus_dojo(buf)
+    local game = ensure_game_for_buf(buf) or active_game(buf)
     local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-    local results = M.evaluate(lines, state)
+    local results = M.evaluate(lines, state, game.id)
     local target
     for _, result in ipairs(results) do
         if not result.done then
@@ -1731,8 +2113,9 @@ function M.next()
         return
     end
     local tag = string.format("%02d", target)
+    local p = game.comment or "%-%-"
     for i, line in ipairs(lines) do
-        if line:match("^%-%- NIVO " .. tag .. "[^%d]") then
+        if line:match("^" .. p .. " NIVO " .. tag .. "[^%d]") then
             vim.api.nvim_win_set_cursor(0, { i, 0 })
             vim.cmd("normal! zz")
             refresh(buf, false)
@@ -1741,12 +2124,45 @@ function M.next()
     end
 end
 
+function M.hint(target)
+    local buf = current_dojo()
+    if not buf then
+        vim.notify("Otvori igru sa :DojoGames.", vim.log.levels.WARN)
+        return
+    end
+    local game = ensure_game_for_buf(buf) or active_game(buf)
+    local level_id = tonumber(target)
+    if not level_id then
+        if vim.api.nvim_get_current_buf() == buf then
+            level_id = section_at(buf, vim.api.nvim_win_get_cursor(0)[1])
+        end
+    end
+    if not level_id or level_id < 1 or level_id > #game.levels then
+        vim.notify("Stani unutar nekog nivoa pa pritisni g? ili :DojoHint (ili zadaj broj, npr. :DojoHint 6).", vim.log.levels.INFO)
+        return
+    end
+    local lvl = game.levels[level_id]
+    local coach = require("fikolis.learn_coach")
+    return coach.show_level(game.id, game.title, level_id, lvl and lvl.title or "")
+end
+
+function M.grammar()
+    local coach = require("fikolis.learn_coach")
+    return coach.show_grammar()
+end
+
+function M.coach()
+    local coach = require("fikolis.learn_coach")
+    coach.toggle()
+end
+
 function M.reset_text()
     local buf = current_dojo()
     if not buf then
-        vim.notify("Otvori learn_nvim.lua.", vim.log.levels.WARN)
+        vim.notify("Otvori igru sa :DojoGames.", vim.log.levels.WARN)
         return
     end
+    ensure_game_for_buf(buf)
     restore_buf(buf)
     state.saved_lines = nil
     save_progress(false)
@@ -1755,19 +2171,95 @@ function M.reset_text()
     vim.notify("Tekst dojo fajla je vracen na disk verziju. Sacuvani napredak ostaje.", vim.log.levels.INFO)
 end
 
+local function resolve_game_path(game)
+    local candidates = {
+        vim.fn.getcwd() .. "/" .. game.rel,
+        vim.fn.stdpath("config") .. "/" .. game.rel,
+        vim.fn.getcwd() .. "/" .. game.file,
+        vim.fn.stdpath("config") .. "/" .. game.file,
+    }
+    for _, path in ipairs(candidates) do
+        if vim.fn.filereadable(path) == 1 then
+            return path
+        end
+    end
+    return vim.fn.stdpath("config") .. "/" .. game.rel
+end
+
+function M.games(target)
+    local function open_game(gid)
+        local game = GAMES[gid]
+        if not game then
+            vim.notify("Nepoznata igra: " .. tostring(gid), vim.log.levels.WARN)
+            return
+        end
+        local path = resolve_game_path(game)
+        if vim.fn.filereadable(path) ~= 1 then
+            vim.notify("Fajl igre nije pronadjen: " .. path, vim.log.levels.WARN)
+            return
+        end
+        local cur = current_dojo()
+        if cur and vim.b[cur].learn_dojo and vim.b[cur].learn_dojo ~= gid then
+            save_progress(vim.api.nvim_buf_get_lines(cur, 0, -1, false), disk_sig_for(cur))
+        end
+        vim.cmd("edit " .. vim.fn.fnameescape(path))
+        local buf = vim.api.nvim_get_current_buf()
+        attach(buf)
+        refresh(buf, false)
+        M.next()
+    end
+
+    local clean = clean_player_name(target)
+    if clean then
+        open_game(clean)
+        return
+    end
+
+    local items = {}
+    for _, gid in ipairs(GAMES_ORDER) do
+        local g = GAMES[gid]
+        if g then
+            local slot = get_player_game_slot(state.player, gid)
+            items[#items + 1] = { game = g, solved = count_solved(slot), runs = tonumber(slot.runs) or 0 }
+        end
+    end
+
+    vim.ui.select(items, {
+        prompt = string.format("Dojo igre [%s]:", state.player or "default"),
+        format_item = function(item)
+            local g = item.game
+            local mark = (g.id == state.game) and "* " or "  "
+            return string.format(
+                "%s%-26s %2d/%-2d   rundi: %d   (%s)",
+                mark,
+                g.title,
+                item.solved,
+                #g.levels,
+                item.runs,
+                g.rel
+            )
+        end,
+    }, function(choice)
+        if choice then
+            open_game(choice.game.id)
+        end
+    end)
+end
+
 local function do_new_game(name)
     local clean = clean_player_name(name)
     if not clean then
         return
     end
     local buf = current_dojo()
+    local game = (buf and ensure_game_for_buf(buf)) or active_game(buf)
     if buf and state.player and state.player ~= clean then
-        -- Auto-save previous player's state before starting a new player
         local prev_lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-        save_progress(prev_lines)
+        save_progress(prev_lines, disk_sig_for(buf))
     end
-    state.players[clean] = make_empty_slot()
-    apply_slot(clean)
+    local rec = ensure_player_record(clean)
+    rec.games[game.id] = make_empty_slot()
+    apply_slot(clean, game.id)
     if buf then
         restore_buf(buf)
         state.seen_fp[buf] = nil
@@ -1777,7 +2269,7 @@ local function do_new_game(name)
         refresh(buf, false)
         M.next()
     end
-    vim.notify(string.format("New Game: '%s' (0/33).", clean), vim.log.levels.INFO)
+    vim.notify(string.format("New Game: '%s' — %s (0/%d).", clean, game.title, #game.levels), vim.log.levels.INFO)
 end
 
 function M.new_game(name)
@@ -1798,21 +2290,22 @@ end
 function M.save_game(name)
     local buf = current_dojo()
     if not buf then
-        vim.notify("Otvori learn_nvim.lua.", vim.log.levels.WARN)
+        vim.notify("Otvori igru sa :DojoGames.", vim.log.levels.WARN)
         return
     end
+    local game = ensure_game_for_buf(buf) or active_game(buf)
     local clean = clean_player_name(name)
     if clean then
         state.player = clean
     end
     local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-    local _, done_n = M.evaluate(lines, state)
-    save_progress(lines)
+    local _, done_n = M.evaluate(lines, state, game.id)
+    save_progress(lines, disk_sig_for(buf))
     vim.bo[buf].modified = false
     state.seen_fp[buf] = nil
     refresh(buf, false)
     vim.notify(
-        string.format("Save Game: '%s' (%d/33) sacuvan.", state.player, done_n),
+        string.format("Save Game: '%s' — %s (%d/%d) sacuvan.", state.player, game.title, done_n, #game.levels),
         vim.log.levels.INFO
     )
 end
@@ -1830,14 +2323,15 @@ local function do_load_game(name)
         return
     end
     local buf = current_dojo()
+    local game = (buf and ensure_game_for_buf(buf)) or active_game(buf)
     if buf and state.player and state.player ~= clean then
         local prev_lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-        save_progress(prev_lines)
+        save_progress(prev_lines, disk_sig_for(buf))
     end
-    apply_slot(clean)
+    apply_slot(clean, game.id)
     write_store()
     if buf then
-        if type(state.saved_lines) == "table" and #state.saved_lines > 10 then
+        if can_restore_saved_lines(buf) then
             apply_buffer_lines(buf, state.saved_lines)
         else
             restore_buf(buf)
@@ -1848,7 +2342,7 @@ local function do_load_game(name)
     end
     local solved_n = count_solved({ solved = state.solved })
     vim.notify(
-        string.format("Load Game: '%s' (%d/33, rundi: %d).", clean, solved_n, state.runs or 0),
+        string.format("Load Game: '%s' — %s (%d/%d, rundi: %d).", clean, game.title, solved_n, #game.levels, state.runs or 0),
         vim.log.levels.INFO
     )
 end
@@ -1859,15 +2353,17 @@ function M.load_game(name)
         do_load_game(clean)
         return
     end
+    local buf = current_dojo()
+    local game = (buf and ensure_game_for_buf(buf)) or active_game(buf)
     local names = sorted_player_names()
     local items = {}
     for _, n in ipairs(names) do
-        items[#items + 1] = { kind = "player", name = n, slot = state.players[n] }
+        items[#items + 1] = { kind = "player", name = n, slot = get_player_game_slot(n, game.id) }
     end
     items[#items + 1] = { kind = "new" }
 
     vim.ui.select(items, {
-        prompt = "Dojo — izaberi igraca (Load / New Game):",
+        prompt = string.format("Dojo (%s) — izaberi igraca:", game.title),
         format_item = function(item)
             if item.kind == "new" then
                 return "+ New Game (novi igrac)..."
@@ -1876,7 +2372,7 @@ function M.load_game(name)
             local solved_n = count_solved(item.slot)
             local runs = tonumber(item.slot and item.slot.runs) or 0
             local when = (item.slot and item.slot.saved_at) or ""
-            return string.format("%s%-14s %2d/33   rundi: %d   %s", mark, item.name, solved_n, runs, when)
+            return string.format("%s%-14s %2d/%-2d   rundi: %d   %s", mark, item.name, solved_n, #game.levels, runs, when)
         end,
     }, function(choice)
         if not choice then
@@ -1899,12 +2395,13 @@ function M.delete_game(name)
         end
         state.players[clean] = nil
         local buf = current_dojo()
+        local game = active_game(buf)
         if state.player == clean then
             local remaining = sorted_player_names()
             local next_player = remaining[1] or "default"
-            apply_slot(next_player)
+            apply_slot(next_player, game.id)
             if buf then
-                if type(state.saved_lines) == "table" and #state.saved_lines > 10 then
+                if can_restore_saved_lines(buf) then
                     apply_buffer_lines(buf, state.saved_lines)
                 else
                     restore_buf(buf)
@@ -1939,17 +2436,18 @@ end
 function M.reset_level(target)
     local buf = current_dojo()
     if not buf then
-        vim.notify("Otvori learn_nvim.lua.", vim.log.levels.WARN)
+        vim.notify("Otvori igru sa :DojoGames.", vim.log.levels.WARN)
         return
     end
+    local game = ensure_game_for_buf(buf) or active_game(buf)
     local level_id = tonumber(target)
     if not level_id then
         if vim.api.nvim_get_current_buf() == buf then
             level_id = section_at(buf, vim.api.nvim_win_get_cursor(0)[1])
         end
     end
-    if not level_id or level_id < 1 or level_id > #LEVELS then
-        vim.notify("Stani unutar nekog nivoa ili zadaj broj (npr. :DojoResetLevel 18).", vim.log.levels.WARN)
+    if not level_id or level_id < 1 or level_id > #game.levels then
+        vim.notify("Stani unutar nekog nivoa ili zadaj broj (npr. :DojoResetLevel 5).", vim.log.levels.WARN)
         return
     end
 
@@ -1959,8 +2457,8 @@ function M.reset_level(target)
     end
     local disk_lines = vim.fn.readfile(name)
     local buf_lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-    local ds, de = level_range(disk_lines, level_id)
-    local bs, be = level_range(buf_lines, level_id)
+    local ds, de = level_range(disk_lines, level_id, game.comment)
+    local bs, be = level_range(buf_lines, level_id, game.comment)
     if not ds or not bs then
         vim.notify(string.format("Nivo %02d nije pronadjen u fajlu.", level_id), vim.log.levels.WARN)
         return
@@ -1974,15 +2472,25 @@ function M.reset_level(target)
     state.pausing[buf] = was
 
     local prefix = string.format("%02d:", level_id)
+    local pro_prefix = string.format("p%02d:", level_id)
+    local k8s_prefix = string.format("k%02d:", level_id)
     for key in pairs(state.actions) do
-        if key:sub(1, #prefix) == prefix then
+        if
+            key:sub(1, #prefix) == prefix
+            or key:sub(1, #pro_prefix) == pro_prefix
+            or key:sub(1, #k8s_prefix) == k8s_prefix
+        then
             state.actions[key] = nil
         end
     end
-    if level_id == 23 then
+    if game.id == "core" then
+        if level_id == 23 then
+            state.harpoon_files = {}
+        elseif level_id == 30 then
+            state.ai_counts = {}
+        end
+    elseif (game.id == "pro" and level_id == 11) or (game.id == "k8s" and level_id == 21) then
         state.harpoon_files = {}
-    elseif level_id == 30 then
-        state.ai_counts = {}
     end
     state.solved[tostring(level_id)] = nil
     state.announced[level_id] = nil
@@ -1996,6 +2504,7 @@ end
 function M.reset_all()
     local buf = current_dojo()
     if buf then
+        ensure_game_for_buf(buf)
         restore_buf(buf)
         state.seen_fp[buf] = nil
     end
@@ -2006,18 +2515,98 @@ function M.reset_all()
     vim.notify("Dojo je vracen na pocetak. Napredak i runde su obrisani.", vim.log.levels.INFO)
 end
 
+local function check_oil(buf)
+    if not state.session or (state.game ~= "core" and state.game ~= "pro" and state.game ~= "k8s") then
+        return
+    end
+    if not buf or not vim.api.nvim_buf_is_valid(buf) then
+        return
+    end
+    local name = vim.api.nvim_buf_get_name(buf):gsub("\\", "/")
+    local is_oil = vim.bo[buf].filetype == "oil" or name:match("^oil://") ~= nil
+    if not is_oil then
+        return
+    end
+    local changed = false
+    if state.game == "pro" then
+        changed = mark_action("p10:oil")
+    elseif state.game == "k8s" then
+        changed = mark_action("k21:oil")
+    else
+        changed = mark_action("22:oil")
+        local dir = name:gsub("^oil://", "")
+        local ok, oil = pcall(require, "oil")
+        if ok and type(oil.get_current_dir) == "function" then
+            local got = oil.get_current_dir(buf)
+            if type(got) == "string" and got ~= "" then
+                dir = got
+            end
+        end
+        dir = dir:gsub("\\", "/"):gsub("/+$", "")
+        if dir:match("lua/fikolis/lazy$") or dir:match("lua/fikolis/lazy/") then
+            changed = mark_action("22:lazy") or changed
+        end
+    end
+    if changed then
+        touch()
+    end
+end
+
 function M.setup()
     if M._ready then
         return
     end
     M._ready = true
+    GAMES.core = {
+        id = "core",
+        file = "learn_nvim.lua",
+        rel = "learning/learn_nvim.lua",
+        title = "Neovim Core (Lua)",
+        comment = "%-%-",
+        levels = LEVELS,
+    }
+    local yaml_levels = require("fikolis.learn_yaml_levels")
+    local yaml_helpers = {
+        play = function(lines, level)
+            return play(lines, level, "#")
+        end,
+        oneline = oneline,
+        ordered_lines = ordered_lines,
+        count_plain = count_plain,
+        code = code,
+        action = A,
+    }
+    GAMES.k8s = {
+        id = "k8s",
+        file = "learn_k8s.yaml",
+        rel = "learning/k8s/learn_k8s.yaml",
+        title = "Kubernetes & OpenShift",
+        comment = "#",
+        levels = yaml_levels.k8s(yaml_helpers),
+    }
+    GAMES.ansible = {
+        id = "ansible",
+        file = "learn_ansible.yaml",
+        rel = "learning/ansible/learn_ansible.yaml",
+        title = "Ansible & RHEL 9",
+        comment = "#",
+        levels = yaml_levels.ansible(yaml_helpers),
+    }
+    GAMES.pro = {
+        id = "pro",
+        file = "learn_devops_pro.yaml",
+        rel = "learning/ansible_pro/learn_devops_pro.yaml",
+        title = "DevOps Pro (J2/Git/Macros)",
+        comment = "#",
+        levels = yaml_levels.pro(yaml_helpers),
+    }
     load_progress()
     define_hl()
 
     local group = vim.api.nvim_create_augroup("LearnDojo", { clear = true })
     vim.api.nvim_create_autocmd({ "BufRead", "BufNewFile", "BufWinEnter" }, {
         group = group,
-        pattern = "*learn_nvim.lua",
+        pattern = { "*learn_nvim.lua", "*learn_k8s.yaml", "*learn_ansible.yaml", "*learn_devops_pro.yaml" },
         callback = function(ev)
             attach(ev.buf)
             if vim.b[ev.buf].learn_dojo then
@@ -2033,11 +2622,12 @@ function M.setup()
         group = group,
         callback = function()
             for _, buf in ipairs(dojo_bufs()) do
-                if not state.victory[buf] then
+                ensure_game_for_buf(buf)
+                if not state.victory[buf] and vim.bo[buf].modified then
                     local cur_lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-                    save_progress(cur_lines)
+                    save_progress(cur_lines, disk_sig_for(buf))
                 end
-                if vim.bo[buf].modified or vim.bo[buf].buftype == "acwrite" then
+                if vim.bo[buf].modified or vim.b[buf].learn_dojo then
                     state.pausing[buf] = true
                     vim.bo[buf].modifiable = true
                     restore_buf(buf)
@@ -2049,7 +2639,7 @@ function M.setup()
     vim.api.nvim_create_autocmd("CmdlineLeave", {
         group = group,
         callback = function()
-            if not state.session or not dojo_current() then
+            if not state.session or state.game ~= "core" or not dojo_current() then
                 return
             end
             local kind = vim.fn.getcmdtype()
@@ -2065,7 +2655,7 @@ function M.setup()
     vim.api.nvim_create_autocmd("TextYankPost", {
         group = group,
         callback = function()
-            if not state.session or not dojo_current() or section_now() ~= 8 then
+            if not state.session or state.game ~= "core" or not dojo_current() or section_now() ~= 8 then
                 return
             end
             if vim.v.event.regname ~= "+" then
@@ -2084,30 +2674,61 @@ function M.setup()
             if not state.session then
                 return
             end
+            if vim.b[ev.buf].learn_dojo then
+                ensure_game_for_buf(ev.buf)
+            end
             wrap_keymaps(ev.buf)
             local name = vim.api.nvim_buf_get_name(ev.buf):gsub("\\", "/")
-            if name:match("/ai%.lua$") or name:match("^ai%.lua$") then
-                if state.actions["20:pf"] and mark_action("20:ai") then
-                    touch()
-                end
-            end
-            if vim.bo[ev.buf].filetype == "oil" then
-                local dir = name
-                local ok, oil = pcall(require, "oil")
-                if ok and type(oil.get_current_dir) == "function" then
-                    local got = oil.get_current_dir(ev.buf)
-                    if type(got) == "string" and got ~= "" then
-                        dir = got
+            if state.game == "core" then
+                if name:match("/ai%.lua$") or name:match("^ai%.lua$") then
+                    if state.actions["20:pf"] and mark_action("20:ai") then
+                        touch()
                     end
                 end
-                dir = dir:gsub("\\", "/"):gsub("/+$", "")
-                if (dir:match("lua/fikolis/lazy$") or dir:match("lua/fikolis/lazy/")) and mark_action("22:lazy") then
+                check_oil(ev.buf)
+                if vim.b[ev.buf].learn_dojo == "core" and state.actions["22:oil"] and mark_action("22:back") then
+                    touch()
+                end
+            elseif state.game == "k8s" then
+                if name:match("/prod_defaults%.yaml$") or name:match("^prod_defaults%.yaml$") then
+                    if mark_action("k19:vals") then
+                        touch()
+                    end
+                end
+                check_oil(ev.buf)
+            elseif state.game == "pro" then
+                if name:match("/prod%.yaml$") or name:match("^prod%.yaml$") then
+                    if mark_action("p03:prod") then
+                        touch()
+                    end
+                elseif name:match("/nginx%.conf%.j2$") or name:match("^nginx%.conf%.j2$") then
+                    if mark_action("p10:j2") then
+                        touch()
+                    end
+                end
+                check_oil(ev.buf)
+                if
+                    vim.b[ev.buf].learn_dojo == "pro"
+                    and (state.actions["p10:oil"] or state.actions["p10:j2"])
+                    and mark_action("p10:back")
+                then
                     touch()
                 end
             end
-            if vim.b[ev.buf].learn_dojo and state.actions["22:oil"] and mark_action("22:back") then
-                touch()
-            end
+        end,
+    })
+    vim.api.nvim_create_autocmd("FileType", {
+        group = group,
+        pattern = "oil",
+        callback = function(ev)
+            check_oil(ev.buf)
+        end,
+    })
+    vim.api.nvim_create_autocmd("User", {
+        group = group,
+        pattern = "OilEnter",
+        callback = function()
+            check_oil(vim.api.nvim_get_current_buf())
         end,
     })
     vim.api.nvim_create_autocmd({ "LspAttach" }, {
@@ -2123,7 +2744,7 @@ function M.setup()
     })
     vim.api.nvim_create_autocmd("User", {
         group = group,
-        pattern = { "VeryLazy", "LazyLoad" },
+        pattern = { "VeryLazy", "LazyLoad", "GitSignsUpdate" },
         callback = function()
             if not state.session then
                 return
@@ -2144,7 +2765,32 @@ function M.setup()
         return out
     end
 
+    local function complete_games(arg_lead)
+        local out = {}
+        for _, gid in ipairs(GAMES_ORDER) do
+            if gid:sub(1, #arg_lead) == arg_lead then
+                out[#out + 1] = gid
+            end
+        end
+        return out
+    end
+
     vim.api.nvim_create_user_command("Dojo", M.status, { desc = "Learn dojo: status svih nivoa" })
+    vim.api.nvim_create_user_command("DojoHint", function(opts)
+        M.hint(opts.args ~= "" and opts.args or nil)
+    end, { nargs = "?", desc = "Learn dojo: vizuelni obrasci i resenje korak po korak za nivo" })
+    vim.api.nvim_create_user_command("DojoExplain", function(opts)
+        M.hint(opts.args ~= "" and opts.args or nil)
+    end, { nargs = "?", desc = "Learn dojo: objasnjenje i resenje za trenutni nivo (alias za :DojoHint)" })
+    vim.api.nvim_create_user_command("DojoGrammar", M.grammar, {
+        desc = "Learn dojo: vizuelna Vim gramatika (Glagol + Opseg + Objekat)",
+    })
+    vim.api.nvim_create_user_command("DojoCoach", M.coach, {
+        desc = "Learn dojo: ukljuci/iskljuci live vizuelni HUD dok kucas precice",
+    })
+    vim.api.nvim_create_user_command("DojoGames", function(opts)
+        M.games(opts.args ~= "" and opts.args or nil)
+    end, { nargs = "?", complete = complete_games, desc = "Learn dojo: izaberi igru (Lua Core / DevOps YAML)" })
     vim.api.nvim_create_user_command("DojoNext", M.next, { desc = "Learn dojo: skoci na prvi nedovrsen nivo" })
     vim.api.nvim_create_user_command("DojoNew", function(opts)
         M.new_game(opts.args ~= "" and opts.args or nil)
@@ -2184,6 +2830,14 @@ function M.setup()
             return
         end
         pcall(handle, token, mode)
+        if dojo_current() then
+            vim.schedule(function()
+                local cok, coach = pcall(require, "fikolis.learn_coach")
+                if cok and coach.enabled then
+                    pcall(coach.on_key, token, mode)
+                end
+            end)
+        end
     end, vim.api.nvim_create_namespace("learn_dojo_onkey"))
 end
 

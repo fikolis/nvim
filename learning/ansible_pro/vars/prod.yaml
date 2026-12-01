@@ -1,0 +1,11 @@
+---
+# Companion vars fajl za DevOps Pro Dojo (learning/ansible_pro/)
+# Otvori ga sa `<Space>pf` -> `prod.yaml`, `<C-w>v` (split), ili ga pinuj u Harpoon (`<Space>a`)!
+
+prod_tls_cert: "/etc/pki/tls/certs/prod-api.crt"
+prod_upstream_port: "8443"
+prod_release_version: "v4.8.2"
+
+# Tajna vrednost za Nivo 12 (Grep Hunt sa <Space>pws / <Space>ps):
+# PRO_SECRET_TOKEN_NAME -> "vault-rhel9-ops-42"
+pro_secret_token_value: "vault-rhel9-ops-42"

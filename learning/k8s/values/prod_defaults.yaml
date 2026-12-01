@@ -1,0 +1,14 @@
+---
+# Companion values fajl za Kubernetes & OpenShift Dojo (`learning/k8s/values/`)
+# Koristi ga za Nivo 19 (Split), Nivo 20 (Grep), Nivo 21 (Oil + Harpoon)!
+
+alert_team: "sre-platform"
+oom_runbook_url: "https://wiki.internal/oom"
+
+# Referenca za Nivo 20 (Grep sa <Space>pws / <Space>ps):
+# K8S_FLUENT_IMAGE_KEY -> "fluent/fluent-bit:3.1"
+fluent_bit_image: "fluent/fluent-bit:3.1"
+
+# Referenca za Nivo 21 (OOM incident limits):
+oom_memory_limit: "1Gi"
+oom_cpu_limit: "500m"

@@ -3,8 +3,23 @@ vim.g.maplocalleader = "\\"
 
 vim.keymap.set("n", "<leader>pv", vim.cmd.Ex, { desc = "Open netrw explorer" })
 vim.keymap.set("n", "<leader>pp", vim.cmd.Lex, { desc = "Open netrw left explorer" })
-vim.keymap.set("v", "J", ":m '>+1<CR>gv=gv", { desc = "Move selection down" })
-vim.keymap.set("v", "K", ":m '<-2<CR>gv=gv", { desc = "Move selection up" })
+local no_reindent_ft = {
+    yaml = true,
+    ["yaml.ansible"] = true,
+    ["yaml.kubernetes"] = true,
+    ["yaml.jinja"] = true,
+    helm = true,
+    python = true,
+    markdown = true,
+}
+vim.keymap.set("v", "J", function()
+    return no_reindent_ft[vim.bo.filetype] and ":m '>+1<CR>gv" or ":m '>+1<CR>gv=gv"
+end, { expr = true, silent = true, desc = "Move selection down" })
+vim.keymap.set("v", "K", function()
+    return no_reindent_ft[vim.bo.filetype] and ":m '<-2<CR>gv" or ":m '<-2<CR>gv=gv"
+end, { expr = true, silent = true, desc = "Move selection up" })
+vim.keymap.set("x", ">", ">gv", { desc = "Indent selection and keep visual" })
+vim.keymap.set("x", "<", "<gv", { desc = "Outdent selection and keep visual" })
 
 -- tmux sessionizer
 vim.keymap.set("n", "<C-f>", "<cmd>silent !tmux neww tmux-sessionizer<CR>", { desc = "Tmux sessionizer" })
@@ -48,6 +63,9 @@ vim.keymap.set("n", "<leader><leader>", function()
 end, { desc = "Source current Lua/Vim file" })
 
 vim.keymap.set("n", "<leader>lr", "<cmd>lsp restart<CR>", { desc = "Restart LSP for current buffer" })
+
+vim.keymap.set({ "n", "x" }, "<leader>+", "<C-a>", { desc = "Increment number (tmux-safe)" })
+vim.keymap.set({ "n", "x" }, "<leader>-", "<C-x>", { desc = "Decrement number (tmux-safe)" })
 
 vim.keymap.set("n", "<leader>u", function()
     vim.cmd.packadd("nvim.undotree")

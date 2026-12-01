@@ -2,11 +2,15 @@
 --  NEOVIM DOJO — 33 NIVOA (MODIFIKOVANI VIM GOLF ZA TVOJ CONFIG)
 -- ============================================================================
 --  Kako se igra:
---    1. Otvori ovaj fajl: `nvim learn_nvim.lua`
+--    1. Otvori ovaj fajl: `nvim learning/learn_nvim.lua`
 --    2. Radi nivoe redom (ili skoci: `/NIVO 15`, ili `:DojoNext`).
 --    3. Provera je automatska. Kad nivo prodje, pored naslova stane ✓.
 --       Delimican napredak je • i n/m. Winbar pokazuje skor i sta fali.
 --    4. `:Dojo` lista sve nivoe. `:DojoNext` skace na prvi nedovrsen.
+--       `:DojoGames` bira igru (Lua Core 33 | K8s 25 | Ansible 25 | DevOps Pro 15).
+--       `g?` ili `:DojoHint` = vizuelni obrasci + RESENJE korak po korak za ovaj nivo!
+--       `:DojoGrammar` = cela Vim gramatika (Glagol + Opseg + Objekat).
+--       `:DojoCoach` = ukljuci/iskljuci live vizuelni HUD dok kucas precice (ON).
 --    5. Vise igraca (Save / New / Load Game):
 --         - `:DojoNew [ime]`  = New Game (novi igrac ili pocetak od 0/33)
 --         - `:DojoSave [ime]` (ili `:w`) = Save Game (cuva napredak + kod, fajl na disku ostaje cist!)
@@ -20,6 +24,12 @@
 --    8. Pogresan potez: `u` undo, `<leader>u` Undotree.
 --    9. Ne pritiskaj `<leader><leader>` ovde — source bi pokvario vezbu.
 --   10. Leader je <Space>. Podsetnik: `<leader>?`
+--
+--  Brzi recnik mnemonika (Vim gramatika: [glagol] + [i=inside / a=around] + [objekat]):
+--    vi" = Visual Inside " " | ci' = Change Inside ' ' | ci" = Change Inside " " | ciw = Change Inside Word
+--    yi" = Yank Inside " "   | di" = Delete Inside " " | vi"<leader>p = selektuj pa paste bez gubitka yanka
+--    ysiw" = You Surround Inside Word " | cs'" = Change Surround ' -> " | ds) = Delete Surround )
+--    cif/daf/yaf = Change/Delete/Yank Function | cia/daa = Change/Delete Argument
 --
 --  Zasto `.lua` umesto `.txt`?
 --    Zato sto u `.lua` fajlu REALNO rade Treesitter (`af`/`if`/`aa`/`ia`/`]f`),
@@ -107,6 +117,7 @@ local nivo_04_pipeline = {
 -- ----------------------------------------------------------------------------
 -- NIVO 05 / 33 — Brzi izlaz iz Insert moda sa <C-c>
 -- Precice: ci"  |  <C-c> (tvoj remap za <Esc> u Insert modu)
+-- HINT: `ci"` = Change Inside " " (obrisi tekst unutar navodnika i udji u Insert; isto za `ci'` = Change Inside ' ')
 -- Par: 6 poteza (bez teksta)
 -- ZADATAK:
 --   1. Promeni `"BROKEN"` u `"HEALTHY"` pomocu `ci"`.
@@ -128,6 +139,7 @@ local nivo_05_version = "v0.0.1"
 -- ----------------------------------------------------------------------------
 -- NIVO 06 / 33 — Paste bez gubljenja yanka ("greatest remap ever")
 -- Precice: yi"  |  vi"  |  <leader>p  (`"_dP` u Visual modu)
+-- HINT: `yi"` = Yank Inside " " | `vi"` = Visual Inside " " | `<leader>p` = Paste bez gubitka yanka
 -- Par: 12 poteza
 -- ZADATAK: Kopiraj `"8443"` sa `yi"`, pa zameni SVE TRI pogresne vrednosti
 --          (`"8080"`, `"9000"`, `"3000"`) koristeci `vi"<leader>p` — BEZ
@@ -149,6 +161,7 @@ local nivo_06_ports = {
 -- ----------------------------------------------------------------------------
 -- NIVO 07 / 33 — Brisanje u "crnu rupu" (Void Register)
 -- Precice: yiw  |  <leader>d  (`"_d` u Normal/Visual modu)  |  p
+-- HINT: `yiw` = Yank Inside Word | `viw` = Visual Inside Word | `<leader>dd` = Delete liniju u crnu rupu
 -- Par: 10 poteza
 -- ZADATAK:
 --   1. Kopiraj rec `prod_secret_key` sa `yiw`.
@@ -169,6 +182,7 @@ local nivo_07_target = "FIXME"
 -- ----------------------------------------------------------------------------
 -- NIVO 08 / 33 — System Clipboard Yank
 -- Precice: <leader>y  |  <leader>Y
+-- HINT: `vi"` = Visual Inside " " (selektuj sve unutar duplih navodnika) | `<leader>y` = Yank u sistemski clipboard
 -- ZADATAK:
 --   1. Stani na liniju ispod i pritisni `<leader>Y` (kopira celu liniju u
 --      macOS clipboard — mozes da probas Cmd+V u drugom prozoru!).
@@ -225,6 +239,7 @@ local nivo_10_server = {
 -- ----------------------------------------------------------------------------
 -- NIVO 11 / 33 — Dodaj okruzivanje (`ys`)
 -- Precice: ysiw"  |  ysiw'  |  ysiw)  |  yss)
+-- HINT: `ys` = You Surround (dodaj okruzenje) | `ysiw"` = You Surround Inner Word sa `"` | `yss)` = celu liniju u `()`
 -- Par: 12 poteza
 -- ZADATAK:
 --   1. Stani na `eu_west` -> `ysiw"` da postane `"eu_west"` (vec je unutar
@@ -247,6 +262,7 @@ local nivo_11_sum = x + y * 2
 -- ----------------------------------------------------------------------------
 -- NIVO 12 / 33 — Promeni okruzivanje (`cs`)
 -- Precice: cs"'  |  cs'"  |  cs)}  |  cs])
+-- HINT: `cs` = Change Surround (promeni okruzenje) | `cs'"` = Change Surround `'` u `"` | `cs)}` = `()` u `{}`
 -- Par: 9 poteza
 -- ZADATAK:
 --   1. Promeni `'ansible'` -> `"ansible"` pomocu `cs'"`.
@@ -266,6 +282,7 @@ local nivo_12_c = ("packer")
 -- ----------------------------------------------------------------------------
 -- NIVO 13 / 33 — Obrisi okruzivanje (`ds`)
 -- Precice: ds"  |  ds)  |  ds}
+-- HINT: `ds` = Delete Surround (obrisi okruzeno!) | `ds)` = skini zagrade `()` | `ds"` = skini navodnike `""`
 -- Par: 9 poteza
 -- ZADATAK:
 --   1. Skini spoljne zagrade oko `(42)` sa `ds)`.
@@ -333,6 +350,7 @@ end
 -- ----------------------------------------------------------------------------
 -- NIVO 16 / 33 — Unutrasnjost funkcije (`if` = `@function.inner`)
 -- Precice: dif (obrisi telo funkcije)  |  cif (zameni telo funkcije)
+-- HINT: `d` = Delete, `c` = Change, `i` = Inner, `f` = Function -> `cif` = Change Inner Function (zameni telo!)
 -- Par: 3 poteza (`cif` + nova linija)
 -- ZADATAK: Stani bilo gde unutar `nivo_16_bloated` i zameni CELO telo
 --          funkcije jednom linijom: `return a + b` koristeci `cif`!
@@ -353,6 +371,7 @@ end
 -- ----------------------------------------------------------------------------
 -- NIVO 17 / 33 — Cela funkcija (`af` = `@function.outer`)
 -- Precice: daf (obrisi celu funkciju)  |  yaf (kopiraj celu funkciju)
+-- HINT: `a` = Around (ceo objekat sa omotacem) -> `daf` = Delete Around Function | `yaf` = Yank Around Function
 -- Par: 3 poteza (`daf`)
 -- ZADATAK: Stani bilo gde u funkciji `nivo_17_deprecated` i obrisi je
 --          KOMPLETNO (od `local function` do `end`) jednim potezom: `daf`!
@@ -372,6 +391,7 @@ end
 -- ----------------------------------------------------------------------------
 -- NIVO 18 / 33 — Parametri funkcije (`ia` / `aa` = `@parameter.inner/outer`)
 -- Precice: cia (promeni argument)  |  daa (obrisi parametar + zarez!)
+-- HINT: `a` = Argument/Parameter -> `cia` = Change Inner Argument | `daa` = Delete Around Argument (brise i zarez!)
 -- Par: 8 poteza
 -- ZADATAK:
 --   1. U definiciji `nivo_18_deploy`, obrisi parametar `unused_flag` pomocu
@@ -446,7 +466,7 @@ local nivo_21_demo = {
 -- NIVO 22 / 33 — Oil fajl menadzer (editovanje foldera kao bafera)
 -- Precice: - (otvori Oil u trenutnom folderu)  |  <leader>pv (netrw)
 -- ZADATAK:
---   1. Pritisni `-` da otvoris `~/.config/nvim/` u Oil-u.
+--   1. Pritisni `-` da otvoris `learning/` u Oil-u, pa jos jednom `-` za `~/.config/nvim/`.
 --   2. Kreci se `j`/`k`, udji u `lua/fikolis/lazy/` sa `<Enter>`, vrati se
 --      nivo gore sa `-`.
 --   3. Vrati se nazad na `learn_nvim.lua` (`<Enter>` na fajlu ili `<C-o>`).
