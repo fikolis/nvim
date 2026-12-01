@@ -1805,7 +1805,7 @@ local function wrap_keymap_list(maps, target_buf)
     for _, m in ipairs(maps) do
         if m.expr ~= 1 and (not m.callback or not wrapped_cbs[m.callback]) then
             local token = norm_lhs(m.lhs)
-            local id = token and (token == "<c-h>" and "23:h" or TYPED[token] or TYPED_PRO[token])
+            local id = token and (token == "<c-h>" and "23:h" or TYPED[token] or TYPED_PRO[token] or TYPED_K8S[token])
             if id and not INSERT[id] then
                 local orig_cb = m.callback
                 local cmd = (not orig_cb and type(m.rhs) == "string")
@@ -1858,7 +1858,7 @@ local function attach(buf)
     vim.b[buf].learn_dojo = gid
     state.session = true
     local game = ensure_game_for_buf(buf) or GAMES[gid]
-    vim.bo[buf].buftype = "acwrite"
+    -- Keep buftype == "" so gitsigns/treesitter/linters attach normally; BufWriteCmd intercepts :w cleanly.
     if can_restore_saved_lines(buf) then
         apply_buffer_lines(buf, state.saved_lines)
     elseif state.saved_lines ~= nil then
@@ -1870,6 +1870,10 @@ local function attach(buf)
     wrap_keymaps(buf)
     vim.schedule(function()
         if vim.api.nvim_buf_is_valid(buf) then
+            local ok, gs = pcall(require, "gitsigns")
+            if ok and type(gs.attach) == "function" then
+                pcall(gs.attach, buf)
+            end
             wrap_keymaps(buf)
         end
     end)
@@ -1940,18 +1944,38 @@ local function focus_dojo(buf)
     return true
 end
 
+local function jump_to_level(buf, level_id)
+    if not buf or not vim.api.nvim_buf_is_valid(buf) or not level_id then
+        return
+    end
+    focus_dojo(buf)
+    local game = ensure_game_for_buf(buf) or active_game(buf)
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    local tag = string.format("%02d", level_id)
+    local p = game.comment
+    for i, line in ipairs(lines) do
+        if line:match("^" .. p .. " NIVO " .. tag .. "[^%d]") then
+            vim.api.nvim_win_set_cursor(0, { i, 0 })
+            vim.cmd("normal! zz")
+            refresh(buf, false)
+            return
+        end
+    end
+end
+
 function M.status()
     local buf = current_dojo()
     if not buf then
-        vim.notify("Otvori learning/learn_nvim.lua ili learning/learn_nvim.yaml (ili :DojoGames).", vim.log.levels.WARN)
+        vim.notify("Otvori igru sa :DojoGames.", vim.log.levels.WARN)
         return
     end
     local game = ensure_game_for_buf(buf) or active_game(buf)
     local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
     local results, done_n = M.evaluate(lines, state, game.id)
+
     local out = {
         string.format(
-            "Dojo [%s] %s  %d/%d    rundi: %d    igraca: %d",
+            " Dojo [%s] %s  %d/%d    rundi: %d    igraca: %d",
             state.player or "default",
             game.title,
             done_n,
@@ -1959,22 +1983,112 @@ function M.status()
             state.runs or 0,
             #sorted_player_names()
         ),
+        " " .. string.rep("─", 74),
     }
+    local row_to_level = {}
+    local line_hls = { [1] = "DojoCoachTitle", [2] = "DojoCoachDim" }
+    local first_todo_row = nil
+
     for _, result in ipairs(results) do
+        local row = #out + 1
+        row_to_level[row] = result.id
         if result.done then
-            out[#out + 1] = string.format("  %02d  ✓  %s", result.id, result.title)
+            out[row] = string.format("  %02d  ✓     %s", result.id, result.title)
+            line_hls[row] = "DojoDone"
         else
-            out[#out + 1] = string.format(
-                "  %02d  %d/%d  %s  ·  fali: %s",
+            if not first_todo_row then
+                first_todo_row = row
+            end
+            out[row] = string.format(
+                "  %02d  %d/%-3d %s  ·  fali: %s",
                 result.id,
                 result.have,
                 result.total,
                 result.title,
                 result.missing_all
             )
+            line_hls[row] = result.have > 0 and "DojoTodo" or "DojoPending"
         end
     end
-    vim.notify(table.concat(out, "\n"), vim.log.levels.INFO)
+    out[#out + 1] = " " .. string.rep("─", 74)
+    line_hls[#out] = "DojoCoachDim"
+    out[#out + 1] = " [Enter] Skoci na nivo   |   [h] Resenje (:DojoHint)   |   [q / Esc] Zatvori"
+    line_hls[#out] = "DojoCoachKey"
+
+    local fbuf = vim.api.nvim_create_buf(false, true)
+    vim.bo[fbuf].bufhidden = "wipe"
+    vim.bo[fbuf].buftype = "nofile"
+    vim.bo[fbuf].swapfile = false
+    vim.api.nvim_buf_set_lines(fbuf, 0, -1, false, out)
+    local ns = vim.api.nvim_create_namespace("learn_dojo_status")
+    for r, hl in pairs(line_hls) do
+        vim.api.nvim_buf_set_extmark(fbuf, ns, r - 1, 0, {
+            end_col = #out[r],
+            hl_group = hl,
+        })
+    end
+    vim.bo[fbuf].modifiable = false
+
+    local max_w = 0
+    for _, l in ipairs(out) do
+        max_w = math.max(max_w, vim.fn.strdisplaywidth(l))
+    end
+    local ui_w = vim.o.columns
+    local ui_h = vim.o.lines - 2
+    local width = math.min(math.max(max_w + 3, 64), math.max(40, ui_w - 6))
+    local height = math.min(#out, math.max(10, ui_h - 4))
+    local row = math.max(0, math.floor((ui_h - height) / 2))
+    local col = math.max(0, math.floor((ui_w - width) / 2))
+
+    local ok, win = pcall(vim.api.nvim_open_win, fbuf, true, {
+        relative = "editor",
+        row = row,
+        col = col,
+        width = width,
+        height = height,
+        style = "minimal",
+        border = "rounded",
+        title = string.format(" Dojo Status (%d/%d) ", done_n, #game.levels),
+        title_pos = "center",
+    })
+    if not ok then
+        vim.notify(table.concat(out, "\n"), vim.log.levels.INFO)
+        return
+    end
+
+    pcall(function()
+        vim.wo[win].cursorline = true
+        vim.wo[win].wrap = false
+        vim.wo[win].winhl = "Normal:NormalFloat,FloatBorder:DojoCoachBorder,FloatTitle:DojoCoachTitle"
+    end)
+    if first_todo_row then
+        pcall(vim.api.nvim_win_set_cursor, win, { first_todo_row, 2 })
+    end
+
+    local function close()
+        if vim.api.nvim_win_is_valid(win) then
+            vim.api.nvim_win_close(win, true)
+        end
+    end
+    vim.keymap.set("n", "q", close, { buffer = fbuf, nowait = true, silent = true })
+    vim.keymap.set("n", "<Esc>", close, { buffer = fbuf, nowait = true, silent = true })
+    vim.keymap.set("n", "<C-c>", close, { buffer = fbuf, nowait = true, silent = true })
+    vim.keymap.set("n", "<CR>", function()
+        local id = row_to_level[vim.api.nvim_win_get_cursor(win)[1]]
+        close()
+        if id then
+            jump_to_level(buf, id)
+        end
+    end, { buffer = fbuf, nowait = true, silent = true })
+    vim.keymap.set("n", "h", function()
+        local id = row_to_level[vim.api.nvim_win_get_cursor(win)[1]]
+        close()
+        if id then
+            jump_to_level(buf, id)
+            M.hint(id)
+        end
+    end, { buffer = fbuf, nowait = true, silent = true })
+    return win
 end
 
 function M.next()
@@ -2513,7 +2627,7 @@ function M.setup()
                     local cur_lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
                     save_progress(cur_lines, disk_sig_for(buf))
                 end
-                if vim.bo[buf].modified or vim.bo[buf].buftype == "acwrite" then
+                if vim.bo[buf].modified or vim.b[buf].learn_dojo then
                     state.pausing[buf] = true
                     vim.bo[buf].modifiable = true
                     restore_buf(buf)
@@ -2630,7 +2744,7 @@ function M.setup()
     })
     vim.api.nvim_create_autocmd("User", {
         group = group,
-        pattern = { "VeryLazy", "LazyLoad" },
+        pattern = { "VeryLazy", "LazyLoad", "GitSignsUpdate" },
         callback = function()
             if not state.session then
                 return
